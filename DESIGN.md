@@ -86,8 +86,8 @@ cloudflared 不改寫路徑，所以 collector 同時認 /state、/agents、/age
   再找 config.ini。啟動印出實際讀到的設定檔與連線目標。
 - exe：`package.cmd` 用 uvx + PyInstaller 打單檔（.cmd 純 ASCII + CRLF，
   中文註解會被 cmd 編碼搞成亂碼指令）。
-- collector：VM 上 systemd（unit 用 `uv run` 不加 --no-sync，
-  啟動自己同步依賴）；Windows 上 `server.cmd`。
+- collector：VM 上 systemd（`install-systemd.sh` 先 `uv sync`，
+  unit 用 `uv run --no-sync`，開機不連網解析依賴）；Windows 上 `server.cmd`。
   更新流程：解壓覆蓋（不蓋 config）→ VM 跑 `bash update.sh`。
 - 發行包 zip 檔名帶版號，內層目錄不帶版號，解壓直接覆蓋。
 

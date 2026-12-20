@@ -59,8 +59,7 @@ uv run python vm_check.py
 骨架階段：收集器三家 parser、JSON schema、server、client 畫圖已就位，
 欄位對應需依 VM 上實際輸出微調（見 collector/parsers.py 的 TODO）。
 送畫面（client/screen.py）已依 Rev A 系協定（1a86:5722、115200、RGB565）
-實作，2026-12-20 已在 Hsu 的 PC（COM6、序號 USB35INCHIPSV2）實機
-驗證可運作，生產線示範 client/demo.py 假資料循環播放正常。
+實作，2026-12-20 已實機驗證可運作，生產線示範 client/demo.py 假資料循環播放正常。
 套件一律用 uv 管理（uv sync / uv run），不用 pip。
 
 ## 螢幕點亮測試（免 VM）
@@ -88,7 +87,7 @@ uv run python client/test_screen.py
 
 ## VM collector 交給 systemd（2026-12-20）
 
-外部入口 `https://state.adahsu.net/agents`（Tunnel 路徑前綴，之後同 hostname
+外部入口 `https://<your-tunnel-host>/agents`（Tunnel 路徑前綴，之後同 hostname
 可掛其他服務）；collector 三條路由 `/state`（內網）、`/agents`、`/agents/state`
 回同一份資料。VM 上裝成服務：
 

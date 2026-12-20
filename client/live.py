@@ -5,7 +5,7 @@
 
 設定讀同目錄 config.ini：
   [vm]
-  url = http://192.168.88.215:8765/state
+  url = http://<vm-ip>:8765/state
   relay_token = <VM 上產生的 token>
 走 Tunnel 時 url 換 https 網域，並填 cf_access_client_id/secret。
 每 5 秒抓一次狀態，畫面動畫 tick 每幀推進；抓不到就保留最後一幀。
