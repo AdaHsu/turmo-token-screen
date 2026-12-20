@@ -1,0 +1,100 @@
+# 設計思路
+
+## 問題
+
+同時用 Claude Code、Codex、Antigravity 三家 agent 時，狀態散在各個視窗：
+誰在工作、誰在等我確認、誰派了 sub agent、額度剩多少，要逐一切換才知道。
+目標：一顆放在桌邊的小螢幕，瞄一眼就懂。
+
+## 硬體現實
+
+TURMO/Turing 3.5" USB 螢幕（320×480）不是真螢幕，是 USB serial 裝置
+（USB ID 1a86:5722）：插著不會亮，host PC 的軟體要一幀一幀送 RGB565 圖過去
+（115200 serial，Rev A 協定）。它沒有網路、沒有運算，綁的是「插著的那台 PC」，
+不是任何 agent 或 VM。所以架構必然是：
+
+- **收集端**在 agent 登入的那台常開機器（家裡 PVE VM，或 Windows PC）
+- **顯示端**是插螢幕的 PC 上的薄 client，可以帶去辦公室
+
+## 架構
+
+```
+VM（常開，已登入三家 agent）
+  collector/  FastAPI：額度（快取 5 分鐘）+ 狀態（即時）→ GET /state
+  hooks       三家 agent 事件 → POST /hook（即時狀態，檔案掃描兜底）
+        │  Cloudflare Tunnel + Access service token + relay token
+隨身 client（家裡 PC / 辦公室 PC）
+  client/     每 5 秒抓 JSON → 畫圖 → 送畫面到 USB 螢幕
+              只存 tunnel/relay token，不存任何 AI 帳號憑證
+```
+
+安全分層：Tunnel 是傳輸，Access service token 是身分門（policy 必須
+Service Auth，不是 Allow），relay token 是 collector 自己的第二道驗證。
+辦公室 PC 被攻破也拿不到 AI 憑證。內網可直連 `http://<vm>:8765/state`，
+外部走 `https://<host>/agents`（路徑前綴讓同一 hostname 掛多個服務，
+cloudflared 不改寫路徑，所以 collector 同時認 /state、/agents、/agents/state）。
+
+注意：Cloudflare 會擋 Python urllib 預設 User-Agent（403），client 要帶自己的 UA。
+
+## 資料來源
+
+額度（訂閱制沒有官方 API，都是本機登入狀態的延伸）：
+
+| 家 | 來源 | 備註 |
+|---|---|---|
+| Antigravity | `agy usage --json`（官方 CLI） | 兩組額度池（Gemini、Claude/GPT），各 5h/每週 |
+| Claude Code | `api.anthropic.com/api/oauth/usage`（未公開） | 只讀 VM 上既有 OAuth 登入，不寫憑證 |
+| Codex | `chatgpt.com/backend-api/wham/usage`（未公開） | 視窗以長度判斷，不認位置 |
+
+狀態（兩層，hooks 優先）：
+
+1. **hooks 事件**：三家都有 lifecycle hooks（Claude Code 最完整，含
+   SubagentStart/Stop、PreCompact、Notification；Codex 五個事件；
+   Antigravity 六個事件、無通知事件）。`init.sh` 把共用 `hooks/report.py`
+   合併進三家設定，事件 POST 到 collector，只送事件類型與工具名，
+   不送 prompt 內容。回傳格式各家不同：Antigravity PreToolUse 是
+   fail-closed 必須印 `{"decision":"allow"}`，Claude Code/Codex 印 `{}`
+   （Claude 的 decision 只接受 approve|block）。
+2. **檔案掃描兜底**：Claude/Codex 的 session JSONL 尾端事件類型 + 工具名
+   （不讀內容；sub 標籤讀 Task 描述截斷）；Antigravity 本地幾乎無狀態檔，
+   只能看程序在不在。hook 10 分鐘內有事件就以 hook 為準。
+
+## 顯示設計
+
+兩種模式，config `[display] mode` 切換：
+
+- **生產線**（直式 320×480）：每家一條產線，機器 + 輸送帶、狀態燈、
+  任務箱、額度當燃料、sub agent 是產線下的小工站。
+- **辦公室**（橫式 480×320）：左半是大包商（設定指定），大桌主管 +
+  5 張 sub 小桌（帶任務標籤）；右邊上下是下包一、下包二（設定指定順序），
+  主管桌 + 3 張 sub 小桌。極簡圓頭 + 桌線人物，三家主管白襯衫紅領帶
+  （領帶必須看得見）。大包主管永遠在場（閒置發呆），下包閒置主管不在場，
+  等待顯示「等你!」。交付不用飛的包裹，人坐在座位上就是交付。
+
+閒置狀態有戲但不亂跳：工作 → 等待/待命 → 閒置滿 5 分鐘才進入
+翹班中/上廁所/請假了/買咖啡（下包）或發呆中/放空中/摸魚中/想事情（大包），
+選定後固定，下一輪工作結束才可能換。Ctrl+C 送最後一幀：全員下班了，
+主管都不在座位。
+
+設定用使用者的心智模型，不用實作值：`orientation = normal|flipped`
+（畫面正的/倒的），不是 rotate 角度；程式自己換算，兩種模式共用。
+
+## 設定與打包慣例
+
+- client 設定檔搜尋：作業目錄 → 程式檔所在目錄 → client/；
+  檔名先找跟執行檔同名的 ini（turmo-client.exe → turmo-client.ini），
+  再找 config.ini。啟動印出實際讀到的設定檔與連線目標。
+- exe：`package.cmd` 用 uvx + PyInstaller 打單檔（.cmd 純 ASCII + CRLF，
+  中文註解會被 cmd 編碼搞成亂碼指令）。
+- collector：VM 上 systemd（unit 用 `uv run` 不加 --no-sync，
+  啟動自己同步依賴）；Windows 上 `server.cmd`。
+  更新流程：解壓覆蓋（不蓋 config）→ VM 跑 `bash update.sh`。
+- 發行包 zip 檔名帶版號，內層目錄不帶版號，解壓直接覆蓋。
+
+## 已知限制 / 未定
+
+- 跨家交付偵測（A 派工作給 B）未做：自家 sub 派工看得到，
+  跨家要靠 Bash 指令關鍵字 + 對方 session 活動推論，或約定標記目錄。
+- Antigravity 狀態粗糙：無通知事件、本地無狀態檔，hooks 之前只有程序判斷。
+- 額度端點未公開，可能隨版本失效；單家失敗只灰掉那區。
+- compact 進行中只有 hooks 的 PreCompact 抓得到，檔案掃描只看得到完成後。

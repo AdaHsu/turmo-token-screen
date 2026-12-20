@@ -1,0 +1,7 @@
+@echo off
+rem Package client into single exe: dist\turmo-client.exe
+cd /d %~dp0
+uvx --with pillow --with pyserial pyinstaller --onefile --name turmo-client --paths client client/live.py
+echo.
+echo Done: dist\turmo-client.exe
+pause

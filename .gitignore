@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+.venv/
+dist/
+build/
+*.spec
+# 設定與憑證，永遠不進版控
+config.ini
+turmo-client.ini
+*.ini
+!config.example.ini
+.turmo-token
+.turmo-collector.env
+data/
+# 預覽圖與示範輸出
+*-preview.png
+demo.gif
+tie-zoom.png
+live-preview.png

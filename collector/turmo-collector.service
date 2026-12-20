@@ -1,0 +1,19 @@
+[Unit]
+Description=TURMO agent status collector (FastAPI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 範本：建議直接跑 collector/install-systemd.sh，它會依實際使用者/路徑/uv 位置
+# 產生 unit、從 ~/.turmo-token 寫環境檔、停掉手動跑的舊 uvicorn 再啟動驗證。
+# 手動裝的話改成 VM 上的實際使用者與專案路徑，並先在專案根目錄 uv sync。
+User=ada
+WorkingDirectory=/home/ada/workspaces/muse/turmo-token-screen/collector
+EnvironmentFile=/home/ada/.turmo-collector.env
+ExecStart=/home/ada/.local/bin/uv run uvicorn app:app --host 0.0.0.0 --port 8765
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
