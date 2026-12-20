@@ -1,103 +1,79 @@
 # TURMO 三家 Agent 狀態螢幕
 
-Claude Code / Codex / Antigravity 三家 agent 正在做什麼（含 sub agent、等待確認、額度），顯示在 TURMO/Turing 3.5" USB 螢幕（320×480）。螢幕不綁 VM：插哪台 PC 就在哪台顯示，可帶去辦公室。
+Claude Code / Codex / Antigravity 三家 agent 正在做什麼——工作、等你確認、sub agent、額度——顯示在一顆 TURMO/Turing 3.5" USB 螢幕（320×480）上，瞄一眼就懂。螢幕不綁任何機器：插哪台 PC 就在哪台顯示，可以帶去辦公室。
 
-設計思路見 [DESIGN.md](DESIGN.md)。
+![辦公室模式](docs/office-mode.png)
 
-## 快速開始
+兩種顯示模式，設定檔 `[display] mode` 切換：
 
-VM（agent 登入處）：解壓後 `bash collector/install-systemd.sh` 裝 collector，`bash init.sh` 接三家 hooks，之後更新跑 `bash update.sh`。
+- **辦公室**（橫式 480×320，上圖）：左半大包商（大桌主管 + 5 張 sub 小桌，帶任務標籤），右邊上下是兩個下包（主管桌 + 3 張 sub 小桌）。主管白襯衫紅領帶；等待顯示「等你!」；閒置滿 5 分鐘下包主管不在場，掛翹班中／上廁所／請假了／發呆中／買咖啡，大包發呆中／放空中／摸魚中／想事情。Ctrl+C 送最後一幀：全員下班了。
+- **生產線**（直式 320×480）：每家一條產線，機器 + 輸送帶、狀態燈、sub agent 小工站、額度當燃料、交付包裹。
 
-PC（插螢幕處）：複製 `client/config.example.ini` 成 `config.ini` 填 token，`uv run python client/live.py`；或跑 `package.cmd` 打成 `dist\turmo-client.exe`。
+<img src="docs/production-mode.png" width="320" alt="生產線模式">
 
----
-
-# TURMO 三家 Agent 生產線顯示（骨架）
-
-Claude Code / Codex / Antigravity 三家 agent 的運轉狀態（生產線形式，含 sub agent 工站與交付）與訂閱額度，顯示在 TURMO/Turing 3.5" USB 螢幕（320×480）。
-螢幕不綁 VM：插哪台 PC 就在哪台顯示，可帶去辦公室。
+設計思路、資料來源與已知限制見 [DESIGN.md](DESIGN.md)。
 
 ## 架構
 
 ```
-VM（常開，已登入三家 agent）
-  collector/  每 5 分鐘收集三家額度 → 正規化 JSON → 存歷史
-  server      經 Cloudflare Tunnel + Access service token 提供 JSON
-        │  HTTPS（service token 驗證）
-隨身 client（家裡 PC / 辦公室 PC，免安裝、不存憑證）
-  client/     拿 JSON → 畫 320×480 圖 → 送畫面到 USB 螢幕
+收集端（agent 登入的常開機器，家裡 VM 或 Windows PC）
+  collector/  FastAPI：額度（快取 5 分鐘）+ 狀態（hooks 事件優先，檔案掃描兜底）
+              GET /state、POST /hook
+        │  Cloudflare Tunnel + Access service token + relay token
+顯示端（插螢幕的 PC，家裡或辦公室）
+  client/     每 5 秒抓 JSON → 畫圖 → 送畫面到 USB 螢幕
+              只存 tunnel/relay token，不存任何 AI 帳號憑證
 ```
 
-## 資料來源
+螢幕本身是 USB serial 裝置（USB ID `1a86:5722`，Rev A 協定，115200，RGB565 分段送），插著不會自己亮，要 host PC 軟體一幀一幀送圖。
 
-| 家 | 來源 | 備註 |
-|---|---|---|
-| Antigravity | `agy usage --json`（官方 CLI 1.5.22+） | 兩組額度池（Gemini、Claude/GPT），各 5h/每週 |
-| Claude Code | `api.anthropic.com/api/oauth/usage`（未公開） | 只讀 VM 上既有 OAuth 登入，不寫憑證；輪詢 ≥5 分鐘 |
-| Codex | `chatgpt.com/backend-api/wham/usage`（未公開） | 視窗以長度判斷（18000s/604800s），不認位置 |
-| 三家本地檔案 | session log 解析（第二階段） | 已消耗 token 明細，訂閱額度只有百分比 |
+## 快速開始
 
-單家抓取失敗只灰掉那一區，其他照常；右上角顯示資料新鮮度。
+套件一律用 [uv](https://docs.astral.sh/uv/) 管理。
 
-## 開工前驗證（在 VM 上跑一支就好）
+收集端（VM，Linux）：
 
-```
+```bash
 uv sync
-uv run python vm_check.py
+uv run python vm_check.py          # 驗證三家登入與狀態偵測形狀（輸出已脫敏）
+bash collector/install-systemd.sh  # collector 裝成 systemd 服務
+bash init.sh                       # 三家 hooks 合併進各自設定（重複跑安全）
 ```
 
-一次輸出三家版本、`agy usage --json` 欄位形狀、Claude/Codex 登入方式
-（訂閱或 API key），以及生產線狀態偵測需要的形狀：最新主 session 的
-事件類型與 tool 名、subagent 檔案數量與新鮮度、Antigravity 本地狀態
-落點。輸出已脫敏：不含 token/key/email 的值，也不印 prompt、回覆、
-檔案路徑或專案名，可直接整段貼回聊天室。
-螢幕 USB ID（已知型號 1a86:5722）要在插著螢幕的那台 PC 上看，同一支
-腳本在那台跑也會印 USB ID 列表。
+之後更新：解壓覆蓋後 `bash update.sh`。collector 也可以跑在 Windows 上（`server.cmd`），前提是三家 agent 登入在那台。
+
+顯示端（插螢幕的 PC）：
+
+```powershell
+Copy-Item client\config.example.ini config.ini   # 填 url 與三個 token
+uv run python client\live.py
+```
+
+或跑 `package.cmd` 用 uvx + PyInstaller 打成單檔 `dist\turmo-client.exe`（免裝 Python），設定檔放 exe 旁邊（`turmo-client.ini` 或 `config.ini`）。
+
+只想先看螢幕會不會亮（免收集端）：
+
+```powershell
+uv run python client\test_screen.py   # 自動找 1a86:5722 送一張測試版面
+uv run python client\demo.py          # 生產線假資料示範，真送畫面
+```
+
+## 設定
+
+`config.ini`（不要進版控）範本見 `client/config.example.ini`：
+
+- `[vm]`：`url`（外部走 Tunnel `https://<your-tunnel-host>/agents`，內網直連 `http://<vm-ip>:8765/state`）、Cloudflare Access service token 的 id/secret、relay token（收集端 `uv run python collector/gen_token.py` 產生）。
+- `[display]`：`mode = office|production`、`main`／`sub1`／`sub2` 指定大包與下包順序、`orientation = normal|flipped`（畫面正的／倒的，依電源線方向選）。
+
+設定檔搜尋順序：作業目錄 → 程式檔所在目錄 → `client/`；檔名先找跟執行檔同名的 ini，再找 `config.ini`。啟動時會印出實際讀到的設定檔與連線目標。外部連線驗證在 PC 跑 `.\client\test_tunnel.ps1`（直接讀 config.ini，不用手貼 token）。
+
+## 安全模型
+
+- 辦公室 PC 只存 tunnel/relay token，拿不到任何 AI 帳號憑證；AI 登入只留在收集端。
+- 三層驗證：Tunnel 是傳輸，Access service token 是身分門（policy 必須是 Service Auth，不是 Allow），relay token 是 collector 自己的第二道驗證。
+- hooks 只送事件類型與工具名，不送 prompt 內容。
+- 額度來自各家未公開端點（Antigravity 用官方 `agy usage --json`），只讀收集端既有登入、輪詢 ≥5 分鐘；端點可能隨版本失效，單家失敗只灰掉那一區。
 
 ## 狀態
 
-骨架階段：收集器三家 parser、JSON schema、server、client 畫圖已就位，
-欄位對應需依 VM 上實際輸出微調（見 collector/parsers.py 的 TODO）。
-送畫面（client/screen.py）已依 Rev A 系協定（1a86:5722、115200、RGB565）
-實作，2026-12-20 已實機驗證可運作，生產線示範 client/demo.py 假資料循環播放正常。
-套件一律用 uv 管理（uv sync / uv run），不用 pip。
-
-## 螢幕點亮測試（免 VM）
-
-螢幕插電不亮是正常的，沒有開機畫面，要軟體送圖。在插著螢幕的 PC：
-
-```
-uv sync
-uv run python client/test_screen.py
-```
-
-自動找 1a86:5722 送一張三家測試版面。沒亮/花屏/找不到埠，
-把輸出整段貼回聊天室判讀（線、協定版本、或硬體 revision）。
-
-## Tunnel token 設定
-
-1. Cloudflare Zero Trust → Access → Service Auth：建一組 service token，
-   Access policy 只允許該 token 存取中繼網址。
-2. VM 上跑 `uv run python collector/gen_token.py` 產生中繼 token，
-   設為 server 環境變數 `RELAY_TOKEN`。
-3. PC client：複製 `client/config.example.ini` 成 `config.ini`，
-   填 Tunnel 網址、CF service token ID/secret、中繼 token。
-   `config.ini` 不要進版控；辦公室 PC 只存這三個 token，不存 AI 憑證。
-4. 驗證：`uv run python client/client.py --preview --once` 存 preview.png 看版面。
-
-## VM collector 交給 systemd（2026-12-20）
-
-外部入口 `https://<your-tunnel-host>/agents`（Tunnel 路徑前綴，之後同 hostname
-可掛其他服務）；collector 三條路由 `/state`（內網）、`/agents`、`/agents/state`
-回同一份資料。VM 上裝成服務：
-
-```
-bash collector/install-systemd.sh
-```
-
-腳本會：從 `~/.turmo-token` 寫 `~/.turmo-collector.env`（不用手貼 token、
-找不到就停下不新產生，免得跟 PC config.ini 對不上）、`uv sync` 後以
-`uv run --no-sync` 啟動、停掉手動跑的舊 uvicorn（占著 8765 會讓 systemd 版
-bind 失敗重啟迴圈、舊版還繼續回 404）、依實際使用者/路徑產生 unit、
-enable + restart，最後本機驗 `/health`、`/state`、`/agents`、`/agents/state`
-都回 200。外部驗證在 PC 跑 `.\client\test_tunnel.ps1`（讀 config.ini）。
+2026-12-20 已在實機跑通：辦公室模式經 https（Tunnel + Access）在家與辦公室 PC 都能顯示，hooks 即時狀態已接上三家。跨家交付偵測（A 派工作給 B）尚未做，細節見 DESIGN.md 的已知限制。
