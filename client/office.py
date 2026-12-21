@@ -90,16 +90,12 @@ def render_office(state, tick=0, main="claude_code",
     grid = [None] * 18
     for row, name in enumerate(order[:3]):
         people = _seats_for(providers.get(name, {"name": name}))
-        # 主工程師閒置過久（>10 分鐘）且後面有人在忙：升第二格上來
-        if (len(people) > 1 and people[0].get("status") == "idle"
-                and (people[0].get("last_active_sec") or 0) > 600):
-            busy = [s for s in people[1:] if s.get("status") == "working"]
-            if busy:
-                promoted = {**busy[0], "main": True,
-                            "last_active_sec": 0}
-                rest = [s for s in people if s is not busy[0]]
-                rest[0] = {**rest[0], "main": False}
-                people = [promoted] + rest
+        # 多 session：第一個 session 閒置過久（>10 分鐘）就移出，
+        # 第二個 session 升到主工程師
+        while (len(people) > 1 and people[0].get("status") == "idle"
+               and (people[0].get("last_active_sec") or 0) > 600):
+            people = people[1:]
+            people[0] = {**people[0], "main": True}
         for i, s in enumerate(people[:5]):
             grid[row * 6 + i] = (name, s)
         if len(people) > 5:
