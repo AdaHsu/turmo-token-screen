@@ -80,10 +80,18 @@ def state(x_relay_token: str | None = Header(default=None)):
 
 # ---- hooks 事件狀態（即時，檔案掃描兜底）----
 _hook_state = {}  # provider -> {status, task, subs, at}
-TOOL_LABELS = {"Bash": "執行指令", "run_command": "執行指令",
-               "Edit": "改 code", "edit_file": "改 code",
-               "Write": "寫檔案", "write_file": "寫檔案",
-               "Read": "讀檔案", "read_file": "讀檔案"}
+TOOL_LABELS = {
+    "Bash": "執行指令", "run_command": "執行指令", "shell": "執行指令",
+    "Edit": "改 code", "edit_file": "改 code", "MultiEdit": "改 code",
+    "Write": "寫檔案", "write_file": "寫檔案",
+    "Read": "讀檔案", "read_file": "讀檔案", "view_file": "讀檔案",
+    "Grep": "搜尋", "Glob": "搜尋", "search": "搜尋",
+    "Task": "派 sub", "Agent": "派 sub",
+    "WebSearch": "查資料", "WebFetch": "查資料", "browser": "查資料",
+    "TodoWrite": "排工作", "NotebookEdit": "改筆記",
+    "apply_patch": "改 code", "exec_command": "執行指令",
+    "update_plan": "排工作", "ask_question": "問你問題",
+}
 
 
 @app.post("/hook")
@@ -105,7 +113,7 @@ async def hook(req: Request):
                       task=f"交付給 {NAMES.get(target, target)}")
         else:
             st.update(status="working",
-                      task=TOOL_LABELS.get(tool, "工作中"))
+                      task=TOOL_LABELS.get(tool, tool[:10] if tool else "工作中"))
     elif event == "SubagentStart":
         st["subs"] = st.get("subs", 0) + 1
     elif event == "SubagentStop":

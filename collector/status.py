@@ -20,10 +20,18 @@ from pathlib import Path
 
 IDLE_SEC = 30 * 60
 SUB_IDLE_SEC = 3 * 60  # sub agent 完成後檔案不再更新，3 分鐘沒動視為下班
-TOOL_LABELS = {"Bash": "執行指令", "Edit": "改 code", "Write": "寫檔案",
-               "Read": "讀檔案", "Grep": "搜尋", "Glob": "搜尋",
-               "Task": "派 sub agent", "Agent": "派 sub agent",
-               "WebSearch": "查資料", "WebFetch": "查資料"}
+TOOL_LABELS = {
+    "Bash": "執行指令", "run_command": "執行指令", "shell": "執行指令",
+    "Edit": "改 code", "edit_file": "改 code", "MultiEdit": "改 code",
+    "Write": "寫檔案", "write_file": "寫檔案",
+    "Read": "讀檔案", "read_file": "讀檔案", "view_file": "讀檔案",
+    "Grep": "搜尋", "Glob": "搜尋", "search": "搜尋",
+    "Task": "派 sub", "Agent": "派 sub",
+    "WebSearch": "查資料", "WebFetch": "查資料", "browser": "查資料",
+    "TodoWrite": "排工作", "NotebookEdit": "改筆記",
+    "apply_patch": "改 code", "exec_command": "執行指令",
+    "update_plan": "排工作", "ask_question": "問你問題",
+}
 
 
 def _tail_events(path: Path, n=40):
@@ -82,7 +90,7 @@ def claude_status():
                      if isinstance(c, dict) and c.get("type") == "tool_use"]
             if tools:
                 status = "working"
-                task = TOOL_LABELS.get(tools[-1], "工作中")
+                task = TOOL_LABELS.get(tools[-1], tools[-1][:10])
             else:
                 status, task = "waiting", "等你確認"
             break
