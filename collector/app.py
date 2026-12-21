@@ -55,10 +55,18 @@ def state(x_relay_token: str | None = Header(default=None)):
         pcts = [w["remaining_pct"] for w in wins
                 if w.get("remaining_pct") is not None]
         hs = _hook_state.get(p["name"])
-        if hs and time.time() - hs["at"] < 600:
-            st = {**st, "status": hs["status"], "task": hs["task"]}
-            if hs.get("subs"):
-                st["subs"] = [{"label": "sub", "active": True}] * hs["subs"]
+        if hs:
+            age = time.time() - hs["at"]
+            # 狀態會逾期：working 10 分鐘沒新事件、waiting 30 分鐘沒回應 -> idle
+            limit = 600 if hs["status"] == "working" else 1800
+            if age < limit:
+                st = {**st, "status": hs["status"], "task": hs["task"],
+                      "last_active_sec": int(age)}
+                if hs.get("subs"):
+                    st["subs"] = [{"label": "sub", "active": True}] * hs["subs"]
+            elif st.get("status") != "working":
+                st = {**st, "status": "idle", "task": "閒置",
+                      "last_active_sec": int(age)}
         providers.append({"name": p["name"],
                           "status": st.get("status", "idle"),
                           "task": st.get("task", ""),
