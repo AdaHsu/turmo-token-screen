@@ -1,6 +1,6 @@
 [project]
 name = "turmo-token-screen"
-version = "0.5.0"
+version = "0.5.1"
 description = "TURMO 3.5 USB screen: three-agent production line / quota display"
 requires-python = ">=3.11"
 dependencies = [
