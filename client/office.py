@@ -92,11 +92,15 @@ def render_office(state: dict, tick: int = 0,
         st = p.get("status", "idle")
         base = y + 84
         if st == "idle":
-            _empty_desk(d, 330, base, half=28)
             away = ["翹班中", "上廁所", "請假了", "發呆中", "買咖啡"]
             idle_sec = p.get("last_active_sec") or 0
+            standby = idle_sec < 300 and p.get("task") != "下班了"
+            if standby:
+                _person(d, 330, base, c, 11, "waiting", manager=True, tick=tick)
+            else:
+                _empty_desk(d, 330, base, half=28)
             label = p.get("task") if p.get("task") == "下班了" else (
-                "待命中" if idle_sec < 300 else away[
+                "待命中" if standby else away[
                     (hash(name) + int(idle_sec // 3600)) % len(away)])
             d.text((368, y + 54), label, font=_font(15),
                    fill=(200, 210, 220))
