@@ -86,18 +86,26 @@ def render_office(state, tick=0, main="claude_code",
                    font=_font(12), fill=(160, 170, 185))
         except ValueError:
             pass
-    # 5x3：三家各一排，每排最多 5 人，超過在該排最後一格寫 +x
-    grid = [None] * 15
+    # 6x3：三家各一排共 18 格，最後一格留給 +x（總人數超過 17 時）
+    grid = [None] * 18
+    extras = []
     for row, name in enumerate(order[:3]):
         people = _seats_for(providers.get(name, {"name": name}))
-        for i, s in enumerate(people[:5]):
-            grid[row * 5 + i] = (name, s)
-        if len(people) > 5:
-            grid[row * 5 + 4] = ("overflow",
-                                 {"label": f"+{len(people) - 4}"})
+        if people:
+            grid[row * 6] = (name, people[0])
+            extras += [(name, s) for s in people[1:]]
+    free = [i for i in range(17) if grid[i] is None]
+    overflow = 0
+    for seat in extras:
+        if free:
+            grid[free.pop(0)] = seat
+        else:
+            overflow += 1
+    if overflow:
+        grid[17] = ("overflow", {"label": f"+{overflow}"})
     for i, cell in enumerate(grid):
-        cx = 56 + (i % 5) * 92
-        base = 104 + (i // 5) * 84
+        cx = 48 + (i % 6) * 78
+        base = 104 + (i // 6) * 84
         if cell is None:
             _empty_desk(d, cx, base)
             continue
