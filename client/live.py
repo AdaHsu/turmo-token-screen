@@ -123,7 +123,7 @@ def main():
         try:
             off = {"fetched_at": state.get("fetched_at"),
                    "providers": [{**p, "status": "idle", "task": "下班了",
-                                  "subs": [], "last_active_sec": 99999}
+                                  "subs": [], "seats": [], "last_active_sec": 99999}
                                  for p in state["providers"]]}
             if args.office:
                 from office import render_office
