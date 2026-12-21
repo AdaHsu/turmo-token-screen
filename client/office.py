@@ -94,14 +94,14 @@ def render_office(state: dict, tick: int = 0,
         if st == "idle":
             away = ["翹班中", "上廁所", "請假了", "發呆中", "買咖啡"]
             idle_sec = p.get("last_active_sec") or 0
-            standby = idle_sec < 300 and p.get("task") != "下班了"
-            if standby:
+            # 在場狀態：待命、發呆（人在桌前）；離席：翹班/上廁所/請假/買咖啡/下班
+            label = p.get("task") if p.get("task") == "下班了" else (
+                "待命中" if idle_sec < 300 else away[
+                    (hash(name) + int(idle_sec // 3600)) % len(away)])
+            if label in ("待命中", "發呆中"):
                 _person(d, 330, base, c, 11, "waiting", manager=True, tick=tick)
             else:
                 _empty_desk(d, 330, base, half=28)
-            label = p.get("task") if p.get("task") == "下班了" else (
-                "待命中" if standby else away[
-                    (hash(name) + int(idle_sec // 3600)) % len(away)])
             d.text((368, y + 54), label, font=_font(15),
                    fill=(200, 210, 220))
         else:
