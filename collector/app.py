@@ -68,14 +68,7 @@ def state(x_relay_token: str | None = Header(default=None)):
             elif st.get("status") != "working":
                 st = {**st, "status": "idle", "task": "閒置",
                       "last_active_sec": int(age)}
-        seats = [{"label": st.get("task", ""), "status": st.get("status", "idle"),
-                  "main": True,
-                  "last_active_sec": st.get("last_active_sec") or 0}]
-        for sid, ss in _hook_sessions.get(p["name"], {}).items():
-            if time.time() - ss["at"] < 1800 and ss["status"] != "idle":
-                seats.append({"label": ss["task"], "status": ss["status"]})
-        seats += [{"label": s.get("label", "sub"), "status": "working"}
-                  for s in st.get("subs", []) if s.get("active")]
+        seats = _seats(p["name"], st)
         providers.append({"name": p["name"], "seats": seats,
                           "status": st.get("status", "idle"),
                           "task": st.get("task", ""),
@@ -87,8 +80,35 @@ def state(x_relay_token: str | None = Header(default=None)):
 
 
 # ---- hooks 事件狀態（即時，檔案掃描兜底）----
-_hook_state = {}  # provider -> {status, task, subs, at}
-_hook_sessions = {}  # provider -> {session_id: {status, task, at}}
+_hook_state = {}  # provider -> {status, task, subs, at}（彙總，生產線用）
+_hook_sessions = {}  # provider -> {session_id: {status, task, at, first_seen}}
+
+
+def _seats(name, st, now=None):
+    """辦公室座位清單：有 hook session 就一人一張座位（依 session 出現
+    先後，第一個是主工程師），不再把彙總狀態多算一個人；沒有 hook
+    session 才用檔案掃描的彙總狀態當主工程師。sub 接在 session 後面。
+    waiting 逾 10 分鐘轉 idle（client 據此把閒置太久的第一個移出、
+    第二個升主工程師）；working 不逾期。"""
+    now = time.time() if now is None else now
+    sessions = sorted(_hook_sessions.get(name, {}).values(),
+                      key=lambda ss: ss["first_seen"])
+    if sessions:
+        seats = []
+        for i, ss in enumerate(sessions):
+            age = int(now - ss["at"])
+            status, task = ss["status"], ss["task"]
+            if status == "waiting" and age > 600:
+                status, task = "idle", "閒置"
+            seats.append({"label": task, "status": status,
+                          "main": i == 0, "last_active_sec": age})
+    else:
+        seats = [{"label": st.get("task", ""),
+                  "status": st.get("status", "idle"), "main": True,
+                  "last_active_sec": st.get("last_active_sec") or 0}]
+    seats += [{"label": s.get("label", "sub"), "status": "working"}
+              for s in st.get("subs", []) if s.get("active")]
+    return seats
 TOOL_LABELS = {
     "Bash": "執行指令", "run_command": "執行指令", "shell": "執行指令",
     "Edit": "改 code", "edit_file": "改 code", "MultiEdit": "改 code",
@@ -103,16 +123,10 @@ TOOL_LABELS = {
 }
 
 
-@app.post("/hook")
-async def hook(req: Request):
-    data = await req.json()
-    provider, event, tool = (data.get("provider"), data.get("event", ""),
-                             data.get("tool", ""))
-    target = data.get("target", "")
+def _apply_event(st, provider, event, tool, target):
+    """把一個 hook 事件套到某個 session（或彙總）狀態上。"""
     NAMES = {"claude_code": "Claude", "codex": "Codex",
              "antigravity": "Antigravity"}
-    st = _hook_state.setdefault(provider, {"status": "idle", "task": "閒置",
-                                           "subs": 0, "at": 0})
     if event in ("UserPromptSubmit", "PreInvocation", "SessionStart"):
         st.update(status="working", task="處理中")
     elif event in ("PreToolUse", "PostToolUse"):
@@ -139,13 +153,35 @@ async def hook(req: Request):
         else:
             st.pop("handoff_to", None)
             st.update(status="waiting", task="等你確認")
-    if event in ("Stop",) and provider:
+
+
+@app.post("/hook")
+async def hook(req: Request):
+    data = await req.json()
+    provider, event, tool = (data.get("provider"), data.get("event", ""),
+                             data.get("tool", ""))
+    target = data.get("target", "")
+    now = time.time()
+    # 彙總狀態（生產線與 provider 狀態用）：最後一個事件說了算
+    st = _hook_state.setdefault(provider, {"status": "idle", "task": "閒置",
+                                           "subs": 0, "at": 0})
+    _apply_event(st, provider, event, tool, target)
+    st["at"] = now
+    # 每個 session 各記各的（辦公室座位用）：互不覆蓋，
+    # first_seen 決定座位先後與主工程師是誰
+    sid = data.get("session", "")
+    if sid and provider:
+        ss = _hook_sessions.setdefault(provider, {}).setdefault(
+            sid, {"status": "idle", "task": "閒置", "subs": 0,
+                  "at": now, "first_seen": now})
+        _apply_event(ss, provider, event, tool, target)
+        ss["at"] = now
+    if event == "Stop" and provider:
         for other_st in _hook_state.values():
             if other_st.get("handoff_to") == provider:
                 other_st.pop("handoff_to", None)
-    st["at"] = time.time()
-    sid = data.get("session", "")
-    if sid:
-        _hook_sessions.setdefault(provider, {})[sid] = {
-            "status": st["status"], "task": st["task"], "at": st["at"]}
+        for sessions in _hook_sessions.values():
+            for ss in sessions.values():
+                if ss.get("handoff_to") == provider:
+                    ss.pop("handoff_to", None)
     return {"ok": True}

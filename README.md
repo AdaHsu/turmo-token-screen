@@ -6,7 +6,7 @@ Claude Code / Codex / Antigravity 三家 agent 正在做什麼——工作、等
 
 兩種顯示模式，設定檔 `[display] mode` 切換：
 
-- **辦公室**（橫式 480×320，上圖）：左半大包商（大桌主管 + 5 張 sub 小桌，帶任務標籤），右邊上下是兩個下包（主管桌 + 3 張 sub 小桌）。主管白襯衫紅領帶；等待顯示「等你!」；閒置未滿 5 分鐘待命中（人在桌前），滿 5 分鐘抽一個固定標籤：下包翹班中／上廁所／請假了／發呆中／買咖啡（發呆人在桌前，其餘離席），大包發呆中／放空中／摸魚中／想事情。waiting 等超過 10 分鐘沒回應轉閒置，working 不逾期。Ctrl+C 送最後一幀：全員下班了。
+- **辦公室**（橫式 480×320，上圖）：一個大辦公室 6×3，三家各一排，每排 5 張統一大小的座位 + 第 6 格該家自己的「+x 後面忙碌」。多個 session 和 sub agent 一人一張座位、標籤顯示各自在做什麼；每排第一格是主工程師（照原主管狀態規則），第一個 session 閒置逾 10 分鐘就移出、第二個升主工程師，一定有一個主工程師。全員白襯衫紅領帶，頭色用 Okabe-Ito 色盲友善色盤分家（Claude 橘、Codex 天藍、Antigravity 黃）。等待顯示「等你!」；閒置未滿 5 分鐘待命中（人在桌前），滿 5 分鐘抽一個固定標籤：翹班中／上廁所／請假了／發呆中／買咖啡（發呆人在桌前，其餘離席）。waiting 等超過 10 分鐘沒回應轉閒置，working 不逾期。Ctrl+C 送最後一幀：全員下班了。
 - **生產線**（直式 320×480）：每家一條產線，機器 + 輸送帶、狀態燈、sub agent 小工站、額度當燃料、交付包裹。
 
 <img src="docs/production-mode.png" width="320" alt="生產線模式">
@@ -63,7 +63,7 @@ uv run python client\demo.py          # 生產線假資料示範，真送畫面
 `config.ini`（不要進版控）範本見 `client/config.example.ini`：
 
 - `[vm]`：`url`（外部走 Tunnel `https://<your-tunnel-host>/agents`，內網直連 `http://<vm-ip>:8765/state`）、Cloudflare Access service token 的 id/secret、relay token（收集端 `uv run python collector/gen_token.py` 產生）。
-- `[display]`：`mode = office|production`、`main`／`sub1`／`sub2` 指定大包與下包順序、`orientation = normal|flipped`（畫面正的／倒的，依電源線方向選）。
+- `[display]`：`mode = office|production`、`main`／`sub1`／`sub2` 指定三排順序、`orientation = normal|flipped`（畫面正的／倒的，依電源線方向選）。
 
 設定檔搜尋順序：作業目錄 → 程式檔所在目錄 → `client/`；檔名先找跟執行檔同名的 ini，再找 `config.ini`。啟動時會印出實際讀到的設定檔與連線目標。外部連線驗證在 PC 跑 `.\client\test_tunnel.ps1`（直接讀 config.ini，不用手貼 token）。
 
@@ -76,4 +76,4 @@ uv run python client\demo.py          # 生產線假資料示範，真送畫面
 
 ## 狀態
 
-2026-12-20 已在實機跑通：辦公室模式經 https（Tunnel + Access）在家與辦公室 PC 都能顯示，hooks 即時狀態已接上三家。跨家交付偵測（A 派工作給 B）尚未做，細節見 DESIGN.md 的已知限制。
+2026-12-20 已在實機跑通：辦公室模式經 https（Tunnel + Access）在家與辦公室 PC 都能顯示，hooks 即時狀態已接上三家。跨家交付偵測已做：hook 看 Bash 指令呼叫哪家（只送對象名），顯示「交付給 X／等 X 回覆」。

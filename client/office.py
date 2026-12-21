@@ -1,8 +1,10 @@
-"""橫式大辦公室模式：480x320，一個大空間 5x3 共 15 張座位。
-三排預設三家各一排，第一個是主工程師（原主管角色與狀態規則），
-其餘 session/sub 按需求塞進剩餘座位，坐滿後溢到其他排，
-超過 15 人最後一格寫 +x。全員白襯衫紅領帶。
-顏色用 Okabe-Ito 色盲友善色盤：Claude 橘、Codex 天藍、Antigravity 黃。"""
+"""橫式大辦公室模式：480x320，一個大空間 6x3 共 18 格。
+三家各一排，每排前 5 格坐人（第一格主工程師，照原主管角色與狀態規則），
+第 6 格是該家自己的 +x（第 6 人起計數）。其餘 session/sub 依序坐後面座位，
+不跨排溢出。一定有一個主工程師：多 session 時第一個 session 閒置逾
+10 分鐘就移出，第二個 session 升到主工程師。全員白襯衫紅領帶。
+顏色用 Okabe-Ito 色盲友善色盤：Claude 橘、Codex 天藍、Antigravity 黃，
+不靠紅綠分辨。"""
 import random
 
 from PIL import Image, ImageDraw
@@ -53,12 +55,39 @@ def _empty_desk(d, cx, base):
 
 def _seats_for(p):
     if p.get("seats"):
-        return p["seats"]
+        return [dict(s) for s in p["seats"]]
     main = {"label": p.get("task", ""), "status": p.get("status", "idle"),
             "main": True, "last_active_sec": p.get("last_active_sec") or 0}
     subs = [{"label": s.get("label", "sub"), "status": "working"}
             for s in p.get("subs", []) if s.get("active")]
     return [main] + subs
+
+
+def _idle_too_long(s):
+    """閒置逾 10 分鐘。waiting 等逾 10 分鐘也算閒置（舊 collector 相容）；
+    working 永不逾期。沒有 last_active_sec 的 sub 不算。"""
+    age = s.get("last_active_sec")
+    if age is None or age <= 600:
+        return False
+    return s.get("status") in ("idle", "waiting")
+
+
+def select_seats(people):
+    """挑出這一排要坐的人。一定有一個主工程師：
+    - 非主工程師閒置逾 10 分鐘就離開座位
+    - 多 session 時第一個閒置逾 10 分鐘就移出，第二個升主工程師
+    - 只剩一個人時他就是主工程師，閒置再久也留著顯示待命/翹班"""
+    people = [dict(s) for s in people]
+    if not people:
+        return [{"label": "閒置", "status": "idle", "main": True,
+                 "last_active_sec": 0}]
+    people = [people[0]] + [s for s in people[1:]
+                            if not _idle_too_long(s)]
+    while len(people) > 1 and _idle_too_long(people[0]):
+        people = people[1:]
+    for i, s in enumerate(people):
+        s["main"] = i == 0
+    return people
 
 
 def render_office(state, tick=0, main="claude_code",
@@ -89,13 +118,8 @@ def render_office(state, tick=0, main="claude_code",
     # 6x3：三家各一排，每排 5 個座位 + 最後一格 +x（該家第 6 人起計數）
     grid = [None] * 18
     for row, name in enumerate(order[:3]):
-        people = _seats_for(providers.get(name, {"name": name}))
-        # 多 session：第一個 session 閒置過久（>10 分鐘）就移出，
-        # 第二個 session 升到主工程師
-        while (len(people) > 1 and people[0].get("status") == "idle"
-               and (people[0].get("last_active_sec") or 0) > 600):
-            people = people[1:]
-            people[0] = {**people[0], "main": True}
+        people = select_seats(_seats_for(providers.get(name,
+                                                       {"name": name})))
         for i, s in enumerate(people[:5]):
             grid[row * 6 + i] = (name, s)
         if len(people) > 5:
@@ -137,7 +161,8 @@ def render_office(state, tick=0, main="claude_code",
                     _empty_desk(d, cx, base)
         else:
             _person(d, cx, base, color,
-                    state="waiting" if status == "waiting" else "working",
+                    state=status if status in ("waiting", "idle")
+                    else "working",
                     tick=tick + i)
             if status == "waiting":
                 label = "等你!"
