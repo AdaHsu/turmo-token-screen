@@ -22,8 +22,21 @@ def main():
         tool = data["tool_name"]
     elif isinstance(data.get("toolCall"), dict):
         tool = data["toolCall"].get("name", "")
+    # 交付偵測：Bash 指令裡呼叫別家 agent，只送對象名，不送指令內容
+    target = ""
+    cmd = ""
+    ti = data.get("tool_input") or {}
+    if isinstance(ti, dict):
+        cmd = ti.get("command", "") or ""
+    if isinstance(data.get("toolCall"), dict):
+        cmd = (data["toolCall"].get("args") or {}).get("CommandLine", "") or cmd
+    for kw, name in (("agy", "antigravity"), ("antigravity", "antigravity"),
+                     ("codex", "codex"), ("claude", "claude_code")):
+        if kw in cmd and name != provider:
+            target = name
+            break
     payload = json.dumps({"provider": provider, "event": event,
-                          "tool": tool}).encode()
+                          "tool": tool, "target": target}).encode()
     try:
         req = urllib.request.Request(
             COLLECTOR, data=payload,

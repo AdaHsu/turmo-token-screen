@@ -91,13 +91,21 @@ async def hook(req: Request):
     data = await req.json()
     provider, event, tool = (data.get("provider"), data.get("event", ""),
                              data.get("tool", ""))
+    target = data.get("target", "")
+    NAMES = {"claude_code": "Claude", "codex": "Codex",
+             "antigravity": "Antigravity"}
     st = _hook_state.setdefault(provider, {"status": "idle", "task": "閒置",
                                            "subs": 0, "at": 0})
     if event in ("UserPromptSubmit", "PreInvocation", "SessionStart"):
         st.update(status="working", task="處理中")
     elif event in ("PreToolUse", "PostToolUse"):
-        st.update(status="working",
-                  task=TOOL_LABELS.get(tool, "工作中"))
+        if target:
+            st["handoff_to"] = target
+            st.update(status="working",
+                      task=f"交付給 {NAMES.get(target, target)}")
+        else:
+            st.update(status="working",
+                      task=TOOL_LABELS.get(tool, "工作中"))
     elif event == "SubagentStart":
         st["subs"] = st.get("subs", 0) + 1
     elif event == "SubagentStop":
@@ -105,6 +113,18 @@ async def hook(req: Request):
     elif event == "PreCompact":
         st.update(status="working", task="壓縮上下文")
     elif event in ("Stop", "Notification"):
-        st.update(status="waiting", task="等你確認")
+        pending = st.get("handoff_to")
+        other = _hook_state.get(pending or "", {})
+        if pending and other.get("status") == "working":
+            # 把工作交給別家了：等的是對方，不是使用者
+            st.update(status="working",
+                      task=f"等 {NAMES.get(pending, pending)} 回覆")
+        else:
+            st.pop("handoff_to", None)
+            st.update(status="waiting", task="等你確認")
+    if event in ("Stop",) and provider:
+        for other_st in _hook_state.values():
+            if other_st.get("handoff_to") == provider:
+                other_st.pop("handoff_to", None)
     st["at"] = time.time()
     return {"ok": True}
