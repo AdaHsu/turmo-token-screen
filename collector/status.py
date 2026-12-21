@@ -4,7 +4,7 @@ import os
 Claude Code: ~/.claude/projects/**/*.jsonl，最新檔 mtime + 尾端事件
   assistant tool_use -> working（tool 名對粗粒度標籤）
   system turn_duration / assistant text 結尾 -> waiting
-  超過 IDLE_SEC 無活動 -> idle
+  waiting 超過 10 分鐘沒回應 -> idle（進閒置流程）；working 不逾期
   subagent: agent-*.jsonl 或 */subagents/*，近期修改 = 運轉中
 Codex: ~/.codex/sessions/**/*.jsonl
   event_msg task_complete 結尾 -> waiting/idle（看新鮮度）
@@ -18,7 +18,7 @@ import subprocess
 import time
 from pathlib import Path
 
-IDLE_SEC = 30 * 60
+WAITING_SEC = 10 * 60  # waiting 等逾 10 分鐘轉 idle；working 永不逾期（長任務正常）
 SUB_IDLE_SEC = 3 * 60  # sub agent 完成後檔案不再更新，3 分鐘沒動視為下班
 TOOL_LABELS = {
     "Bash": "執行指令", "run_command": "執行指令", "shell": "執行指令",
@@ -59,6 +59,14 @@ def _age(path):
     return time.time() - path.stat().st_mtime
 
 
+def _expire(status, task, age):
+    """檔案掃描兜底的逾期規則與 hook 一致：waiting 等逾 10 分鐘
+    轉 idle，working 不逾期（工具跑再久都還在工作）。"""
+    if status == "waiting" and age > WAITING_SEC:
+        return "idle", "閒置"
+    return status, task
+
+
 def claude_status():
     root = Path.home() / ".claude" / "projects"
     main = _latest_jsonl(root, exclude_sub=True) if root.exists() else None
@@ -72,7 +80,8 @@ def claude_status():
             subs.append({"label": labels[i] if i < len(labels) else "sub",
                          "active": True})
     if not main:
-        return {"status": "idle", "task": "無 session", "subs": subs}
+        return {"status": "idle", "task": "無 session", "subs": subs,
+                "last_active_sec": 99999}
     age = _age(main)
     events = _tail_events(main)
     status, task = "idle", "閒置"
@@ -97,10 +106,7 @@ def claude_status():
         if t == "user":
             status, task = "working", "處理中"
             break
-    if age > IDLE_SEC and status != "working":
-        status, task = "idle", "閒置"
-    elif age > IDLE_SEC:
-        status, task = "idle", "閒置"
+    status, task = _expire(status, task, age)
     return {"status": status, "task": task, "subs": subs[:3],
             "last_active_sec": int(age)}
 
@@ -109,7 +115,8 @@ def codex_status():
     root = Path.home() / ".codex" / "sessions"
     main = _latest_jsonl(root) if root.exists() else None
     if not main:
-        return {"status": "idle", "task": "無 session", "subs": []}
+        return {"status": "idle", "task": "無 session", "subs": [],
+                "last_active_sec": 99999}
     age = _age(main)
     events = _tail_events(main)
     status, task = "idle", "閒置"
@@ -131,13 +138,16 @@ def codex_status():
         if pt == "reasoning":
             status, task = "working", "思考中"
             break
-    if age > IDLE_SEC:
-        status, task = "idle", "閒置"
+    status, task = _expire(status, task, age)
     return {"status": status, "task": task, "subs": [],
             "last_active_sec": int(age)}
 
 
+_agy_last_seen = time.time()  # collector 啟動起算，agy 沒跑就從這裡閒置
+
+
 def antigravity_status():
+    global _agy_last_seen
     try:
         cmd = (["tasklist", "/FI", "IMAGENAME eq agy.exe"]
                if os.name == "nt" else ["pgrep", "-af", "agy|antigravity"])
@@ -146,8 +156,11 @@ def antigravity_status():
         running = bool(out.stdout.strip())
     except Exception:
         running = False
+    if running:
+        _agy_last_seen = time.time()
     return {"status": "working" if running else "idle",
-            "task": "運轉中" if running else "閒置", "subs": []}
+            "task": "運轉中" if running else "閒置", "subs": [],
+            "last_active_sec": int(time.time() - _agy_last_seen)}
 
 
 def all_status():

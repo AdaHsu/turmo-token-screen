@@ -58,7 +58,8 @@ cloudflared 不改寫路徑，所以 collector 同時認 /state、/agents、/age
 2. **檔案掃描兜底**：Claude/Codex 的 session JSONL 尾端事件類型 + 工具名
    （不讀內容；sub 標籤讀 Task 描述截斷）；Antigravity 本地幾乎無狀態檔，
    只能看程序在不在。hook 有事件就以 hook 為準；waiting 10 分鐘沒回應逾期轉 idle
-  （進閒置流程），working 不逾期（長任務正常）。
+  （進閒置流程），working 不逾期（長任務正常）。檔案掃描兜底同一套規則
+  （v0.5.8 前兜底是 30 分鐘一律 idle，長任務會被誤判閒置）。
 
 ## 顯示設計
 
