@@ -57,8 +57,8 @@ def state(x_relay_token: str | None = Header(default=None)):
         hs = _hook_state.get(p["name"])
         if hs:
             age = time.time() - hs["at"]
-            # 狀態會逾期：working 10 分鐘沒新事件、waiting 30 分鐘沒回應 -> idle
-            limit = 600 if hs["status"] == "working" else 1800
+            # 狀態會逾期：working/waiting 10 分鐘沒新事件 -> idle（翹班流程）
+            limit = 600
             if age < limit:
                 st = {**st, "status": hs["status"], "task": hs["task"],
                       "last_active_sec": int(age)}
