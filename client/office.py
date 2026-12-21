@@ -2,11 +2,32 @@
 左半大包商（config 設定）：大桌 main＋5 張 sub 小桌，main 閒置發呆。
 右邊上下兩個下包：主管桌＋3 張 sub 小桌，下包閒置主管翹班中。
 送畫面時由 live.py 旋轉 90 度成 320×480。"""
+import random
+
 from PIL import Image, ImageDraw
 
 from production import COLORS, NAMES, _font
 
 W, H = 480, 320
+
+
+# 閒置標籤：滿 5 分鐘抽一個，固定到下一輪工作/等待才重抽。
+# 不能用 idle_sec//3600 輪替（每小時自己換），也不能用 hash(name)
+# （Python 字串 hash 每個 process 不同，client 重啟就換標籤）。
+_idle_labels: dict[str, str] = {}
+
+
+def idle_label(name: str, options: list[str], idle_sec: float) -> str:
+    if idle_sec < 300:
+        return "待命中"
+    if name not in _idle_labels:
+        _idle_labels[name] = random.choice(options)
+    return _idle_labels[name]
+
+
+def note_active(name: str) -> None:
+    """工作中/等你/下班了：清掉閒置標籤，下一輪閒置重新抽。"""
+    _idle_labels.pop(name, None)
 
 
 def _room(d, x, y, w, h, label, color):
@@ -56,6 +77,8 @@ def render_office(state: dict, tick: int = 0,
         _empty_desk(d, 122, 150, half=34)
     else:
         _person(d, 122, 150, color, 13, status, manager=True, tick=tick)
+    if status != "idle" or mp.get("task") == "下班了":
+        note_active(main)
     if status == "working":
         d.text((150, 104), mp.get("task", ""), font=_font(14),
                fill=(230, 237, 243))
@@ -66,9 +89,8 @@ def render_office(state: dict, tick: int = 0,
             d.text((150, 104), "...", font=_font(20), fill=(200, 210, 220))
         away = ["發呆中", "放空中", "摸魚中", "想事情"]
         idle_sec = mp.get("last_active_sec") or 0
-        label = mp.get("task") if mp.get("task") == "下班了" else (
-            "待命中" if idle_sec < 300 else away[
-                int(idle_sec // 3600) % len(away)])
+        label = mp.get("task") if mp.get("task") == "下班了" else \
+            idle_label(main, away, idle_sec)
         d.text((96, 168), label, font=_font(13),
                fill=(160, 170, 185))
     subs = mp.get("subs", [])
@@ -95,9 +117,11 @@ def render_office(state: dict, tick: int = 0,
             away = ["翹班中", "上廁所", "請假了", "發呆中", "買咖啡"]
             idle_sec = p.get("last_active_sec") or 0
             # 在場狀態：待命、發呆（人在桌前）；離席：翹班/上廁所/請假/買咖啡/下班
-            label = p.get("task") if p.get("task") == "下班了" else (
-                "待命中" if idle_sec < 300 else away[
-                    (hash(name) + int(idle_sec // 3600)) % len(away)])
+            if p.get("task") == "下班了":
+                note_active(name)
+                label = p.get("task")
+            else:
+                label = idle_label(name, away, idle_sec)
             if label in ("待命中", "發呆中"):
                 _person(d, 330, base, c, 11, "waiting", manager=True, tick=tick)
             else:
@@ -105,6 +129,7 @@ def render_office(state: dict, tick: int = 0,
             d.text((368, y + 54), label, font=_font(15),
                    fill=(200, 210, 220))
         else:
+            note_active(name)
             _person(d, 330, base, c, 11, st, manager=True, tick=tick)
             label = "等你!" if st == "waiting" else p.get("task", "")
             d.text((368, y + 54), label, font=_font(14),
