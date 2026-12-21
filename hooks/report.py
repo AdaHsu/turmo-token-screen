@@ -36,7 +36,8 @@ def main():
             target = name
             break
     payload = json.dumps({"provider": provider, "event": event,
-                          "tool": tool, "target": target}).encode()
+                          "tool": tool, "target": target,
+                          "session": data.get("session_id") or data.get("conversationId") or ""}).encode()
     try:
         req = urllib.request.Request(
             COLLECTOR, data=payload,

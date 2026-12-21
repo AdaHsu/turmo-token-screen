@@ -68,7 +68,15 @@ def state(x_relay_token: str | None = Header(default=None)):
             elif st.get("status") != "working":
                 st = {**st, "status": "idle", "task": "閒置",
                       "last_active_sec": int(age)}
-        providers.append({"name": p["name"],
+        seats = [{"label": st.get("task", ""), "status": st.get("status", "idle"),
+                  "main": True,
+                  "last_active_sec": st.get("last_active_sec") or 0}]
+        for sid, ss in _hook_sessions.get(p["name"], {}).items():
+            if time.time() - ss["at"] < 1800 and ss["status"] != "idle":
+                seats.append({"label": ss["task"], "status": ss["status"]})
+        seats += [{"label": s.get("label", "sub"), "status": "working"}
+                  for s in st.get("subs", []) if s.get("active")]
+        providers.append({"name": p["name"], "seats": seats,
                           "status": st.get("status", "idle"),
                           "task": st.get("task", ""),
                           "quota_pct": min(pcts) if pcts else None,
@@ -80,6 +88,7 @@ def state(x_relay_token: str | None = Header(default=None)):
 
 # ---- hooks 事件狀態（即時，檔案掃描兜底）----
 _hook_state = {}  # provider -> {status, task, subs, at}
+_hook_sessions = {}  # provider -> {session_id: {status, task, at}}
 TOOL_LABELS = {
     "Bash": "執行指令", "run_command": "執行指令", "shell": "執行指令",
     "Edit": "改 code", "edit_file": "改 code", "MultiEdit": "改 code",
@@ -135,4 +144,8 @@ async def hook(req: Request):
             if other_st.get("handoff_to") == provider:
                 other_st.pop("handoff_to", None)
     st["at"] = time.time()
+    sid = data.get("session", "")
+    if sid:
+        _hook_sessions.setdefault(provider, {})[sid] = {
+            "status": st["status"], "task": st["task"], "at": st["at"]}
     return {"ok": True}

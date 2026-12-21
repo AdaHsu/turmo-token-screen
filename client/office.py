@@ -1,42 +1,35 @@
-"""橫式辦公室模式：480×320 極簡風（圓頭＋桌線，主管白襯衫紅領帶）。
-左半大包商（config 設定）：大桌 main＋5 張 sub 小桌，main 閒置發呆。
-右邊上下兩個下包：主管桌＋3 張 sub 小桌，下包閒置主管翹班中。
-送畫面時由 live.py 旋轉 90 度成 320×480。"""
+"""橫式大辦公室模式：480x320，一個大空間 5x3 共 15 張座位。
+三排預設三家各一排，第一個是主工程師（原主管角色與狀態規則），
+其餘 session/sub 按需求塞進剩餘座位，坐滿後溢到其他排，
+超過 15 人最後一格寫 +x。全員白襯衫紅領帶。
+顏色用 Okabe-Ito 色盲友善色盤：Claude 橘、Codex 天藍、Antigravity 黃。"""
 import random
 
 from PIL import Image, ImageDraw
 
-from production import COLORS, NAMES, _font
+from production import NAMES, _font
 
 W, H = 480, 320
+COLORS = {"claude_code": (230, 159, 0), "codex": (86, 180, 233),
+          "antigravity": (240, 228, 66)}
+AWAY = ["翹班中", "上廁所", "請假了", "發呆中", "買咖啡"]
+PRESENT = {"待命中", "發呆中"}
+_idle_labels = {}
 
 
-# 閒置標籤：滿 5 分鐘抽一個，固定到下一輪工作/等待才重抽。
-# 不能用 idle_sec//3600 輪替（每小時自己換），也不能用 hash(name)
-# （Python 字串 hash 每個 process 不同，client 重啟就換標籤）。
-_idle_labels: dict[str, str] = {}
-
-
-def idle_label(name: str, options: list[str], idle_sec: float) -> str:
+def idle_label(name, idle_sec):
     if idle_sec < 300:
         return "待命中"
     if name not in _idle_labels:
-        _idle_labels[name] = random.choice(options)
+        _idle_labels[name] = random.choice(AWAY)
     return _idle_labels[name]
 
 
-def note_active(name: str) -> None:
-    """工作中/等你/下班了：清掉閒置標籤，下一輪閒置重新抽。"""
+def note_active(name):
     _idle_labels.pop(name, None)
 
 
-def _room(d, x, y, w, h, label, color):
-    d.rounded_rectangle([x, y, x + w, y + h], 8, fill=(30, 36, 52),
-                        outline=(90, 100, 118), width=2)
-    d.text((x + 10, y + 6), label, font=_font(15), fill=color)
-
-
-def _person(d, cx, base, color, r=11, state="working", manager=False, tick=0):
+def _person(d, cx, base, color, r=11, state="working", tick=0):
     bob = 1 if state == "working" and tick % 2 else 0
     top = base - 14 - 2 * r + bob
     d.ellipse([cx - r, top, cx + r, top + 2 * r], outline=color, width=2)
@@ -45,110 +38,113 @@ def _person(d, cx, base, color, r=11, state="working", manager=False, tick=0):
         d.line([cx - 6, ey, cx - 2, ey], fill=(230, 237, 243), width=2)
         d.line([cx + 2, ey, cx + 6, ey], fill=(230, 237, 243), width=2)
     else:
-        d.ellipse([cx - 6, ey - 2, cx - 2, ey + 2], fill=(230, 237, 243))
-        d.ellipse([cx + 2, ey - 2, cx + 6, ey + 2], fill=(230, 237, 243))
-    if manager:
-        d.polygon([(cx - 7, base - 13), (cx + 7, base - 13), (cx, base)],
-                  fill=(240, 243, 247))
-        d.polygon([(cx - 2, base - 13), (cx + 2, base - 13), (cx, base - 2)],
-                  fill=(200, 50, 60))
-    dw = int(r * 5.2)
-    d.line([cx - dw // 2, base, cx + dw // 2, base], fill=(160, 60, 70), width=4)
+        d.ellipse([cx - 5, ey - 2, cx - 2, ey + 1], fill=(230, 237, 243))
+        d.ellipse([cx + 2, ey - 2, cx + 5, ey + 1], fill=(230, 237, 243))
+    d.polygon([(cx - 7, base), (cx + 7, base), (cx, base - 14)],
+              fill=(235, 238, 242))
+    d.polygon([(cx - 2, base - 13), (cx + 2, base - 13), (cx, base - 3)],
+              fill=(200, 40, 50))
+    d.line([cx - 30, base, cx + 30, base], fill=(160, 60, 70), width=4)
 
 
-def _empty_desk(d, cx, base, half=20):
-    d.line([cx - half, base, cx + half, base], fill=(90, 60, 65), width=4)
+def _empty_desk(d, cx, base):
+    d.line([cx - 20, base, cx + 20, base], fill=(90, 60, 65), width=4)
 
 
-def render_office(state: dict, tick: int = 0,
-                  main: str = "claude_code",
-                  subs_order=("codex", "antigravity")) -> Image.Image:
+def _seats_for(p):
+    if p.get("seats"):
+        return p["seats"]
+    main = {"label": p.get("task", ""), "status": p.get("status", "idle"),
+            "main": True, "last_active_sec": p.get("last_active_sec") or 0}
+    subs = [{"label": s.get("label", "sub"), "status": "working"}
+            for s in p.get("subs", []) if s.get("active")]
+    return [main] + subs
+
+
+def render_office(state, tick=0, main="claude_code",
+                  subs_order=("codex", "antigravity")):
     img = Image.new("RGB", (W, H), (24, 28, 42))
     d = ImageDraw.Draw(img)
     providers = {p["name"]: p for p in state.get("providers", [])}
-    order = [n for n in subs_order if n in providers and n != main]
-    order += [n for n in providers if n != main and n not in order]
-    mp = providers.get(main, {})
-    color = COLORS.get(main, (200, 200, 200))
-    # 左半：大包商
-    _room(d, 8, 8, 228, 304, NAMES.get(main, main), color)
-    status = mp.get("status", "idle")
-    if mp.get("task") == "下班了":
-        _empty_desk(d, 122, 150, half=34)
-    else:
-        _person(d, 122, 150, color, 13, status, manager=True, tick=tick)
-    if status != "idle" or mp.get("task") == "下班了":
-        note_active(main)
-    if status == "working":
-        d.text((150, 104), mp.get("task", ""), font=_font(14),
-               fill=(230, 237, 243))
-    elif status == "waiting":
-        d.text((150, 104), "等你!", font=_font(15), fill=(210, 153, 34))
-    else:
-        if mp.get("task") != "下班了":
-            d.text((150, 104), "...", font=_font(20), fill=(200, 210, 220))
-        away = ["發呆中", "放空中", "摸魚中", "想事情"]
-        idle_sec = mp.get("last_active_sec") or 0
-        label = mp.get("task") if mp.get("task") == "下班了" else \
-            idle_label(main, away, idle_sec)
-        d.text((96, 168), label, font=_font(13),
-               fill=(160, 170, 185))
-    subs = mp.get("subs", [])
-    for i in range(5):
-        cx, base = 34 + i * 44, 268
-        if i < len(subs) and subs[i].get("active"):
-            _person(d, cx, base, color, 8, "working", tick=tick + i)
-            label = subs[i].get("label", "")
-            if label and label != "sub":
-                tw = d.textlength(label, font=_font(12))
-                d.text((cx - tw / 2, base + 12), label, font=_font(12),
-                       fill=(230, 237, 243))
-        else:
-            _empty_desk(d, cx, base)
-    # 右邊上下：下包
-    for idx, name in enumerate(order[:2]):
-        p = providers[name]
-        c = COLORS.get(name, (200, 200, 200))
-        y = 8 + idx * 156
-        _room(d, 244, y, 228, 148, NAMES.get(name, name), c)
-        st = p.get("status", "idle")
-        base = y + 84
-        if st == "idle":
-            away = ["翹班中", "上廁所", "請假了", "發呆中", "買咖啡"]
-            idle_sec = p.get("last_active_sec") or 0
-            # 在場狀態：待命、發呆（人在桌前）；離席：翹班/上廁所/請假/買咖啡/下班
-            if p.get("task") == "下班了":
-                note_active(name)
-                label = p.get("task")
-            else:
-                label = idle_label(name, away, idle_sec)
-            if label in ("待命中", "發呆中"):
-                _person(d, 330, base, c, 11, "waiting", manager=True, tick=tick)
-            else:
-                _empty_desk(d, 330, base, half=28)
-            d.text((368, y + 54), label, font=_font(15),
-                   fill=(200, 210, 220))
-        else:
-            note_active(name)
-            _person(d, 330, base, c, 11, st, manager=True, tick=tick)
-            label = "等你!" if st == "waiting" else p.get("task", "")
-            d.text((368, y + 54), label, font=_font(14),
-                   fill=(210, 153, 34) if st == "waiting" else (230, 237, 243))
-        ssubs = p.get("subs", [])
-        for i in range(3):
-            cx, sbase = 292 + i * 56, y + 132
-            if i < len(ssubs) and ssubs[i].get("active"):
-                _person(d, cx, sbase, c, 8, "working", tick=tick + i)
-            else:
-                _empty_desk(d, cx, sbase)
-    # 更新時間
+    order = [main] + [n for n in subs_order if n != main]
+    order += [n for n in providers if n not in order]
+    d.rounded_rectangle([8, 8, W - 8, H - 8], 10, fill=(30, 36, 52),
+                        outline=(90, 110, 140), width=2)
+    d.text((20, 14), "Agent 辦公室", font=_font(16), fill=(230, 237, 243))
+    x = 236
+    for name in order[:3]:
+        d.ellipse([x, 18, x + 12, 30], outline=COLORS.get(name), width=3)
+        label = NAMES.get(name, name)
+        d.text((x + 16, 15), label, font=_font(11), fill=(220, 228, 238))
+        x += 18 + d.textlength(label, font=_font(11)) + 8
     fetched = state.get("fetched_at") or ""
     if fetched:
         try:
             from datetime import datetime
             dt = datetime.fromisoformat(fetched.replace("Z", "+00:00"))
-            label = dt.astimezone().strftime("%H:%M:%S")
+            d.text((W - 70, H - 26), dt.astimezone().strftime("%H:%M:%S"),
+                   font=_font(12), fill=(160, 170, 185))
         except ValueError:
-            label = str(fetched)[-8:]
-        d.text((W - 64, 6), label, font=_font(12), fill=(160, 170, 185))
+            pass
+    grid = [None] * 15
+    extras = []
+    for row, name in enumerate(order[:3]):
+        people = _seats_for(providers.get(name, {"name": name}))
+        if people:
+            grid[row * 5] = (name, people[0])
+            extras += [(name, s) for s in people[1:]]
+    free = [i for i in range(15) if grid[i] is None]
+    overflow = 0
+    for seat in extras:
+        if free:
+            grid[free.pop(0)] = seat
+        else:
+            overflow += 1
+    if overflow:
+        grid[14] = ("overflow", {"label": f"+{overflow}"})
+    for i, cell in enumerate(grid):
+        cx = 56 + (i % 5) * 92
+        base = 104 + (i // 5) * 84
+        if cell is None:
+            _empty_desk(d, cx, base)
+            continue
+        name, s = cell
+        if name == "overflow":
+            d.text((cx - 14, base - 34), s["label"], font=_font(20),
+                   fill=(230, 237, 243))
+            d.text((cx - 26, base + 10), "後面忙碌", font=_font(11),
+                   fill=(160, 170, 185))
+            _empty_desk(d, cx, base)
+            continue
+        color = COLORS.get(name, (200, 200, 200))
+        status = s.get("status", "idle")
+        label = s.get("label", "")
+        if s.get("main"):
+            if label == "下班了":
+                note_active(name)
+                _empty_desk(d, cx, base)
+            elif status == "working":
+                note_active(name)
+                _person(d, cx, base, color, tick=tick + i)
+            elif status == "waiting":
+                note_active(name)
+                label = "等你!"
+                _person(d, cx, base, color, state="waiting", tick=tick + i)
+            else:
+                label = idle_label(name, s.get("last_active_sec") or 0)
+                if label in PRESENT:
+                    _person(d, cx, base, color, state="idle", tick=tick + i)
+                else:
+                    _empty_desk(d, cx, base)
+        else:
+            _person(d, cx, base, color,
+                    state="waiting" if status == "waiting" else "working",
+                    tick=tick + i)
+            if status == "waiting":
+                label = "等你!"
+        if label:
+            tw = d.textlength(label, font=_font(12))
+            d.text((cx - tw / 2, base + 10), label, font=_font(12),
+                   fill=(210, 153, 34) if label == "等你!"
+                   else (230, 237, 243))
     return img
