@@ -1,10 +1,14 @@
-"""橫式大辦公室模式：480x320，一個大空間 6x3 共 18 格。
-三家各一排，每排前 5 格坐人（第一格主工程師，照原主管角色與狀態規則），
-第 6 格是該家自己的 +x（第 6 人起計數）。其餘 session/sub 依序坐後面座位，
+"""橫式大辦公室模式：480x320，一個大空間 5x3 共 15 格。
+三家各一排，每排前 4 格坐人（第一格主工程師，照原主管角色與狀態規則），
+第 5 格是該家自己的 +x（第 5 人起計數）。其餘 session/sub 依序坐後面座位，
 不跨排溢出。一定有一個主工程師：多 session 時第一個 session 閒置逾
 10 分鐘就移出，第二個 session 升到主工程師。全員白襯衫紅領帶。
 顏色用 Okabe-Ito 色盲友善色盤：Claude 橘、Codex 天藍、Antigravity 黃，
-不靠紅綠分辨。"""
+不靠紅綠分辨。
+
+使用額度留在工程師標示上：標籤兩行，第一行做什麼，第二行
+「@帳號 剩餘%」（以帳號分，不以地點分；沒填帳號才退回位置代號）。
+上方圖例只標三家名字，不塞額度。"""
 import random
 
 from PIL import Image, ImageDraw
@@ -90,6 +94,57 @@ def select_seats(people):
     return people
 
 
+def _split_label(seat):
+    """座位標籤拆成 (做什麼, 帳號或位置代號)。
+    新 collector 直接給 account 欄位；舊 collector 把帳號接在
+    label 後面（改 code@公司），兩種都認。"""
+    label = seat.get("label", "") or ""
+    task, _, suffix = label.partition("@")
+    account = (seat.get("account") or suffix or "").strip()
+    return task, account
+
+
+def quota_line(seat, provider):
+    """工程師標示第二行：「@帳號 剩餘%」。
+    額度以帳號對應（同帳號多個工程師就重複顯示同一份額度）；
+    沒填帳號的座位退回以 host 對應、標示位置代號；檔案掃描的
+    主工程師（沒有 host/account）用 VM 那份額度。
+    查不到額度就只標帳號，連帳號都沒有就回空字串（sub 不標）。"""
+    _, account = _split_label(seat)
+    quotas = [q for q in provider.get("quotas", [])
+              if q.get("pct") is not None]
+    match = None
+    if account:
+        match = next((q for q in quotas
+                      if (q.get("account") or "") == account), None)
+    if match is None and seat.get("host"):
+        match = next((q for q in quotas
+                      if q.get("host") == seat["host"]), None)
+    if match is None and seat.get("main") and not account \
+            and not seat.get("host"):
+        match = next((q for q in quotas if q.get("host") == "vm"),
+                     quotas[0] if quotas else None)
+        if match is None and provider.get("quota_pct") is not None:
+            match = {"pct": provider["quota_pct"]}
+    name = account or (match or {}).get("account") \
+        or (match or {}).get("tag") or seat.get("tag") or ""
+    if match is not None:
+        return f"@{name} {match['pct']:.0f}%" if name \
+            else f"{match['pct']:.0f}%"
+    return f"@{name}" if name else ""
+
+
+def _draw_centered(d, cx, y, text, fill, max_w=88):
+    """置中畫一行字；太寬就縮字級，縮到 10 還太寬就截斷。"""
+    size = 12
+    while size > 10 and d.textlength(text, font=_font(size)) > max_w:
+        size -= 1
+    while text and d.textlength(text, font=_font(size)) > max_w:
+        text = text[:-1]
+    tw = d.textlength(text, font=_font(size))
+    d.text((cx - tw / 2, y), text, font=_font(size), fill=fill)
+
+
 def render_office(state, tick=0, main="claude_code",
                   subs_order=("codex", "antigravity")):
     img = Image.new("RGB", (W, H), (24, 28, 42))
@@ -100,47 +155,37 @@ def render_office(state, tick=0, main="claude_code",
     d.rounded_rectangle([8, 8, W - 8, H - 8], 10, fill=(30, 36, 52),
                         outline=(90, 110, 140), width=2)
     d.text((20, 14), "Agent 辦公室", font=_font(16), fill=(230, 237, 243))
-    # 圖例：色點 + 家名 + @帳號 剩餘%；太長自動換第二行
+    # 圖例只標三家名字；額度在各工程師標示上，不塞這裡
     SHORT = {"claude_code": "Claude", "codex": "Codex",
              "antigravity": "Agy"}
-    x, y = 150, 15
+    x = 170
     for name in order[:3]:
         label = SHORT.get(name, NAMES.get(name, name))
-        qs = [q for q in providers.get(name, {}).get("quotas", [])
-              if q.get("pct") is not None]
-        if qs:
-            label += " " + " ".join(
-                f"@{q.get('account') or q.get('tag') or '?'} "
-                f"{q['pct']:.0f}%" for q in qs)
-        w = 18 + d.textlength(label, font=_font(11)) + 8
-        if x + w > W - 14 and x > 150:
-            x, y = 20, 38
-        d.ellipse([x, y + 3, x + 12, y + 15], outline=COLORS.get(name),
-                  width=3)
-        d.text((x + 16, y), label, font=_font(11), fill=(220, 228, 238))
-        x += w
+        d.ellipse([x, 18, x + 12, 30], outline=COLORS.get(name), width=3)
+        d.text((x + 16, 15), label, font=_font(11), fill=(220, 228, 238))
+        x += 16 + d.textlength(label, font=_font(11)) + 18
     fetched = state.get("fetched_at") or ""
     if fetched:
         try:
             from datetime import datetime
             dt = datetime.fromisoformat(fetched.replace("Z", "+00:00"))
-            d.text((W - 70, H - 26), dt.astimezone().strftime("%H:%M:%S"),
+            d.text((W - 70, 14), dt.astimezone().strftime("%H:%M:%S"),
                    font=_font(12), fill=(160, 170, 185))
         except ValueError:
             pass
-    # 6x3：三家各一排，每排 5 個座位 + 最後一格 +x（該家第 6 人起計數）
-    grid = [None] * 18
+    # 5x3：三家各一排，每排 4 個座位 + 最後一格 +x（該家第 5 人起計數）
+    grid = [None] * 15
     for row, name in enumerate(order[:3]):
         people = select_seats(_seats_for(providers.get(name,
                                                        {"name": name})))
-        for i, s in enumerate(people[:5]):
-            grid[row * 6 + i] = (name, s)
-        if len(people) > 5:
-            grid[row * 6 + 5] = ("overflow",
-                                 {"label": f"+{len(people) - 5}"})
+        for i, s in enumerate(people[:4]):
+            grid[row * 5 + i] = (name, s)
+        if len(people) > 4:
+            grid[row * 5 + 4] = ("overflow",
+                                 {"label": f"+{len(people) - 4}"})
     for i, cell in enumerate(grid):
-        cx = 48 + (i % 6) * 78
-        base = 104 + (i // 6) * 84
+        cx = 56 + (i % 5) * 92
+        base = 100 + (i // 5) * 84
         if cell is None:
             _empty_desk(d, cx, base)
             continue
@@ -148,13 +193,12 @@ def render_office(state, tick=0, main="claude_code",
         if name == "overflow":
             d.text((cx - 14, base - 34), s["label"], font=_font(20),
                    fill=(230, 237, 243))
-            d.text((cx - 26, base + 10), "後面忙碌", font=_font(11),
-                   fill=(160, 170, 185))
+            _draw_centered(d, cx, base + 10, "後面忙碌", (160, 170, 185))
             _empty_desk(d, cx, base)
             continue
         color = COLORS.get(name, (200, 200, 200))
         status = s.get("status", "idle")
-        label = s.get("label", "")
+        label, _ = _split_label(s)
         if s.get("main"):
             if label == "下班了":
                 note_active(name)
@@ -180,14 +224,13 @@ def render_office(state, tick=0, main="claude_code",
             if status == "waiting":
                 label = "等你!"
         if label:
-            # 兩行：第一行做什麼，第二行 @位置（@ 後面拆下來）
-            lines = label.split("@", 1)
-            if len(lines) == 2:
-                lines = [lines[0], "@" + lines[1]]
-            for j, line in enumerate(lines):
-                tw = d.textlength(line, font=_font(12))
-                d.text((cx - tw / 2, base + 8 + j * 15), line,
-                       font=_font(12),
-                       fill=(210, 153, 34) if label == "等你!"
-                       else (230, 237, 243))
+            _draw_centered(d, cx, base + 8, label,
+                           (210, 153, 34) if label == "等你!"
+                           else (230, 237, 243))
+            # 第二行：@帳號 剩餘%（下班了不標額度）
+            if label != "下班了":
+                qline = quota_line(s, providers.get(name, {}))
+                if qline:
+                    _draw_centered(d, cx, base + 23, qline,
+                                   (170, 182, 198))
     return img

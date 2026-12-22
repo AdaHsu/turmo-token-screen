@@ -78,3 +78,52 @@ def test_idle_extra_session_leaves_seat():
 def test_empty_row_still_has_main_engineer():
     people = office.select_seats([])
     assert len(people) == 1 and people[0]["main"]
+
+
+def _provider(quotas, quota_pct=None):
+    return {"name": "claude_code", "quotas": quotas,
+            "quota_pct": quota_pct}
+
+
+def test_quota_line_on_engineer_by_account():
+    provider = _provider([
+        {"host": "vm", "account": "個人", "tag": "V", "pct": 82},
+        {"host": "office", "account": "公司", "tag": "O", "pct": 45},
+    ])
+    seat = {"label": "改 code@公司", "account": "公司",
+            "host": "office", "main": False}
+    assert office.quota_line(seat, provider) == "@公司 45%"
+    # 同帳號另一個工程師顯示同一份額度
+    seat2 = {"label": "查資料@個人", "account": "個人",
+             "host": "vm", "main": True}
+    assert office.quota_line(seat2, provider) == "@個人 82%"
+
+
+def test_quota_line_old_collector_label_suffix():
+    provider = _provider([
+        {"host": "office", "account": "公司", "tag": "O", "pct": 45}])
+    seat = {"label": "改 code@公司", "host": "office", "main": False}
+    assert office.quota_line(seat, provider) == "@公司 45%"
+
+
+def test_quota_line_no_account_falls_back_to_tag():
+    provider = _provider([
+        {"host": "office", "account": "", "tag": "O", "pct": 45}])
+    seat = {"label": "改 code", "host": "office", "main": False}
+    assert office.quota_line(seat, provider) == "@O 45%"
+
+
+def test_quota_line_sub_has_none():
+    provider = _provider([
+        {"host": "vm", "account": "個人", "tag": "V", "pct": 82}])
+    seat = {"label": "sub", "status": "working"}
+    assert office.quota_line(seat, provider) == ""
+
+
+def test_quota_line_file_scan_main_uses_vm_quota():
+    provider = _provider([
+        {"host": "vm", "account": "個人", "tag": "V", "pct": 82},
+        {"host": "office", "account": "公司", "tag": "O", "pct": 45},
+    ])
+    seat = {"label": "改 code", "main": True}
+    assert office.quota_line(seat, provider) == "@個人 82%"

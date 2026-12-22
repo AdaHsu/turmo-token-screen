@@ -81,6 +81,10 @@ def state(x_relay_token: str | None = Header(default=None)):
                 st = {**st, "status": "idle", "task": "閒置",
                       "last_active_sec": int(age)}
         seats = _seats(p["name"], st)
+        if seats and not seats[0].get("account") \
+                and not seats[0].get("host"):
+            # 檔案掃描的主工程師就是 VM 自己那個帳號
+            seats[0]["account"] = _vm_account()
         quotas = [{"host": "vm", "account": _vm_account(), "tag": "V",
                    "windows": wins,
                    "pct": min(pcts) if pcts else None}]
@@ -127,6 +131,7 @@ def _seats(name, st, now=None):
                 (host[:1].upper() if host else "")
             seats.append({"label": f"{task}@{tag}" if tag else task,
                           "status": status, "host": host,
+                          "account": acct, "tag": ss.get("tag", ""),
                           "main": i == 0, "last_active_sec": age})
     else:
         seats = [{"label": st.get("task", ""),

@@ -6,7 +6,7 @@ Claude Code / Codex / Antigravity 三家 agent 正在做什麼——工作、等
 
 兩種顯示模式，設定檔 `[display] mode` 切換：
 
-- **辦公室**（橫式 480×320，上圖）：一個大辦公室 6×3，三家各一排，每排 5 張統一大小的座位 + 第 6 格該家自己的「+x 後面忙碌」。多個 session 和 sub agent 一人一張座位、標籤顯示各自在做什麼；每排第一格是主工程師（照原主管狀態規則），第一個 session 閒置逾 10 分鐘就移出、第二個升主工程師，一定有一個主工程師。全員白襯衫紅領帶，頭色用 Okabe-Ito 色盲友善色盤分家（Claude 橘、Codex 天藍、Antigravity 黃）。等待顯示「等你!」；閒置未滿 5 分鐘待命中（人在桌前），滿 5 分鐘抽一個固定標籤：翹班中／上廁所／請假了／發呆中／買咖啡（發呆人在桌前，其餘離席）。waiting 等超過 10 分鐘沒回應轉閒置，working 不逾期。Ctrl+C 送最後一幀：全員下班了。
+- **辦公室**（橫式 480×320，上圖）：一個大辦公室 5×3，三家各一排，每排 4 張統一大小的座位 + 第 5 格該家自己的「+x 後面忙碌」（第 5 人起計數）。多個 session 和 sub agent 一人一張座位、標籤兩行顯示各自在做什麼與「@帳號 剩餘%」——使用額度留在工程師標示上，以帳號分、不以地點分（沒填帳號才退回位置代號），上方圖例只標三家名字；每排第一格是主工程師（照原主管狀態規則），第一個 session 閒置逾 10 分鐘就移出、第二個升主工程師，一定有一個主工程師。全員白襯衫紅領帶，頭色用 Okabe-Ito 色盲友善色盤分家（Claude 橘、Codex 天藍、Antigravity 黃）。等待顯示「等你!」；閒置未滿 5 分鐘待命中（人在桌前），滿 5 分鐘抽一個固定標籤：翹班中／上廁所／請假了／發呆中／買咖啡（發呆人在桌前，其餘離席）。waiting 等超過 10 分鐘沒回應轉閒置，working 不逾期。Ctrl+C 送最後一幀：全員下班了。
 - **生產線**（直式 320×480）：每家一條產線，機器 + 輸送帶、狀態燈、sub agent 小工站、額度當燃料、交付包裹。
 
 <img src="docs/production-mode.png" width="320" alt="生產線模式">
@@ -51,7 +51,7 @@ uv run python client\live.py
 
 或跑 `package.cmd` 用 uvx + PyInstaller 打成單檔 `dist\turmo-client.exe`（免裝 Python），設定檔放 exe 旁邊（`turmo-client.ini` 或 `config.ini`）。
 
-跨主機回報（其他主機也有 agent 在跑）：中央 collector 不變，每台主機只裝 hooks 回報狀態，座位標籤帶 `@host`，同一家跨主機 session 坐同一排。該主機家目錄放 `.turmo-report.ini`（範例 `hooks/report.example.ini`；區網直連 VM 填內網 url + relay token，辦公室走 Tunnel 填 `/agents/hook` + Access service token），再跑 `init.cmd`（Windows）或 `python3 hooks/init_hooks.py`（Linux）。額度由各主機 report.py 順便收集（被 hook 叫到且距上次逾 5 分鐘時，背景讀本機憑證打 usage 端點、只送百分比，token 不離開本機；憑證過期就跳過，等 agent 自己刷新）；其他主機沒有檔案掃描兜底，Codex hooks 要在該主機 Settings > Hooks 批准。
+跨主機回報（其他主機也有 agent 在跑）：中央 collector 不變，每台主機只裝 hooks 回報狀態，座位標籤帶 `@帳號 剩餘%`，同一家跨主機 session 坐同一排。該主機家目錄放 `.turmo-report.ini`（範例 `hooks/report.example.ini`；區網直連 VM 填內網 url + relay token，辦公室走 Tunnel 填 `/agents/hook` + Access service token），再跑 `init.cmd`（Windows）或 `python3 hooks/init_hooks.py`（Linux）。額度由各主機 report.py 順便收集（被 hook 叫到且距上次逾 5 分鐘時，背景讀本機憑證打 usage 端點、只送百分比，token 不離開本機；憑證過期就跳過，等 agent 自己刷新）；其他主機沒有檔案掃描兜底，Codex hooks 要在該主機 Settings > Hooks 批准。
 
 只想先看螢幕會不會亮（免收集端）：
 
