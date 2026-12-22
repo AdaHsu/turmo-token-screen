@@ -58,7 +58,7 @@ uv run python client\client.py
 
 或跑 `package.cmd` 用 uvx + PyInstaller 打成單檔 `dist\turmo-client.exe`（免裝 Python），設定檔放 exe 旁邊（`turmo-client.ini` 或 `config.ini`）。
 
-跨主機回報（其他主機也有 agent 在跑）：中央 collector 不變，每台主機只裝 hooks 回報狀態，座位標籤帶 `@帳號 剩餘%`，同一家跨主機 session 坐同一排。跑 `init.cmd`（Windows）或 `bash init.sh`（Linux），它會建立 `~/.turmo-report.ini`（不存在時從範本 `hooks/.turmo-report.example.ini` 複製），再填 url/token/三家帳號（區網直連 VM 填內網 url + relay token，辦公室走 Tunnel 填 `/agents/hook` + Access service token）。額度由各主機 report.py 順便收集（被 hook 叫到且距上次逾 5 分鐘時，背景讀本機憑證打 usage 端點、只送百分比，token 不離開本機；憑證過期就跳過，等 agent 自己刷新）；其他主機沒有檔案掃描兜底，Codex hooks 要在該主機 Settings > Hooks 批准。
+跨主機回報（其他主機也有 agent 在跑）：中央 collector 不變，每台主機只裝 hooks 回報狀態，座位標籤帶 `@帳號 剩餘%`，同一家跨主機 session 坐同一排。跑 `init.cmd`（Windows）或 `bash init.sh`（Linux），它會建立 `~/.turmo-report.ini`（不存在時從範本 `hooks/.turmo-report.example.ini` 複製），再填 url/token/三家帳號（區網直連 VM 填內網 url + relay token，辦公室走 Tunnel 填 `/agents/hook` + Access service token）。額度由各主機 report.py 順便收集（被 hook 叫到且距上次逾 5 分鐘時，背景讀本機憑證打 usage 端點、只送百分比，token 不離開本機；憑證過期不自己刷新，等 agent 自己刷新；抓不到額度會把原因回報給 collector，帶在 `/state` 的 `quotas[].error`，不靜默變空）；其他主機沒有檔案掃描兜底，Codex hooks 要在該主機 Settings > Hooks 批准。
 
 只想先看螢幕會不會亮（免收集端）：
 

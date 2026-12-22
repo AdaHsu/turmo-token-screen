@@ -105,6 +105,10 @@ def fetch_quota(provider):
             Path.home() / ".local" / "bin" / "agy")
         out = subprocess.run([agy, "usage", "--json"], capture_output=True,
                              text=True, timeout=60)
+        if not out.stdout.strip():
+            raise RuntimeError(
+                f"agy usage 無輸出（exit {out.returncode}）："
+                f"{out.stderr.strip()[:200]}")
         data = json.loads(out.stdout)
         wins = []
         groups = (((data.get("command") or {}).get("data") or {})
@@ -138,16 +142,28 @@ def hello_main(provider):
 
 
 def quota_main(provider):
-    """背景子程序：收集自己這家額度並回報。不印任何東西。"""
+    """背景子程序：收集自己這家額度並回報。不印任何東西。
+    抓不到也要把原因回報給 collector（quota_error），不然畫面
+    只會默默沒百分比、/state 也查不到為什麼——跟 VM 本機
+    v0.7.31 的 error 同一個道理，跨主機這條之前漏了。"""
+    cfg = None
     try:
         cfg = _cfg(provider)
         wins = fetch_quota(provider)
-        if wins:
+        if not wins:
+            raise RuntimeError("額度端點回了空資料（憑證可能過期）")
+        _post(cfg, {"provider": provider, "event": "Quota",
+                    "host": cfg["host"], "account": cfg["account"], "tag": cfg["tag"],
+                    "quota": wins})
+    except Exception as e:
+        if cfg is None:
+            return
+        try:
             _post(cfg, {"provider": provider, "event": "Quota",
-                        "host": cfg["host"], "account": cfg["account"], "tag": cfg["tag"],
-                        "quota": wins})
-    except Exception:
-        pass
+                        "host": cfg["host"], "account": cfg["account"],
+                        "tag": cfg["tag"], "quota_error": str(e)[:200]})
+        except Exception:
+            pass  # collector 都連不上就沒地方講了，不擋 agent
 
 
 def maybe_quota(provider):

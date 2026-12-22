@@ -79,3 +79,28 @@ def test_hello_reports_failure(tmp_path, monkeypatch, capsys):
     assert report.hello_main("claude_code") == 1
     out = capsys.readouterr().out
     assert "送不到" in out and "401" in out
+
+
+def test_quota_failure_reports_error_not_silent(tmp_path, monkeypatch):
+    # 跨主機抓不到額度也要把原因送給 collector，不能靜默變空
+    _write_ini(tmp_path, monkeypatch, "[antigravity]\naccount = Pro\n")
+    sent = {}
+    monkeypatch.setattr(report, "_post",
+                        lambda cfg, obj: sent.update(obj))
+    def boom(provider):
+        raise RuntimeError("agy usage 無輸出（exit 1）：not logged in")
+    monkeypatch.setattr(report, "fetch_quota", boom)
+    report.quota_main("antigravity")
+    assert sent["event"] == "Quota"
+    assert "not logged in" in sent["quota_error"]
+    assert sent["account"] == "Pro"
+
+
+def test_quota_empty_reports_error(tmp_path, monkeypatch):
+    _write_ini(tmp_path, monkeypatch, "[claude]\naccount = 公司\n")
+    sent = {}
+    monkeypatch.setattr(report, "_post",
+                        lambda cfg, obj: sent.update(obj))
+    monkeypatch.setattr(report, "fetch_quota", lambda provider: None)
+    report.quota_main("claude_code")
+    assert "quota_error" in sent and "quota" not in sent

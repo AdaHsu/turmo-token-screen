@@ -117,3 +117,29 @@ def test_waiting_over_10min_sleeps_not_empty():
     seats = app._seats("codex", {}, now=601)
     assert seats[0]["status"] == "sleeping"
     app._hook_sessions.clear()
+
+
+def test_remote_quota_error_keeps_last_pct():
+    # 跨主機額度失敗：error 存下來供 /state 查，舊百分比先留著顯示
+    app._quotas.clear()
+    app._apply_quota("antigravity", "office", "Pro", "O",
+                     {"quota": [{"label": "5h", "remaining_pct": 63}]}, 1000)
+    app._apply_quota("antigravity", "office", "Pro", "O",
+                     {"quota_error": "agy usage 無輸出"}, 1300)
+    q = app._quotas["antigravity"]["office/Pro"]
+    assert q["pct"] == 63 and "無輸出" in q["error"] and q["at"] == 1300
+    # 成功回報清掉 error
+    app._apply_quota("antigravity", "office", "Pro", "O",
+                     {"quota": [{"label": "5h", "remaining_pct": 60}]}, 1600)
+    q = app._quotas["antigravity"]["office/Pro"]
+    assert q["pct"] == 60 and q["error"] is None
+    app._quotas.clear()
+
+
+def test_remote_quota_error_without_history():
+    app._quotas.clear()
+    app._apply_quota("codex", "home", "Plus", "H",
+                     {"quota_error": "HTTP Error 401"}, 1000)
+    q = app._quotas["codex"]["home/Plus"]
+    assert q["pct"] is None and "401" in q["error"]
+    app._quotas.clear()

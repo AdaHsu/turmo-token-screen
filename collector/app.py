@@ -205,6 +205,29 @@ def _apply_event(st, provider, event, tool, target):
             st.update(status="waiting", task="等你確認")
 
 
+def _apply_quota(provider, host, account, tag, data, now):
+    """各主機 report.py 回報的額度。抓不到時 report.py 送
+    quota_error：原因存進 quotas[].error 供 /state 查，舊的
+    百分比先留著顯示（不要一次失敗就讓畫面沒%），成功回報
+    自然清掉 error。"""
+    key = f"{host}/{account}"
+    store = _quotas.setdefault(provider, {})
+    if data.get("quota"):
+        wins = data["quota"]
+        pcts = [w["remaining_pct"] for w in wins
+                if w.get("remaining_pct") is not None]
+        store[key] = {"host": host, "account": account, "tag": tag,
+                      "windows": wins,
+                      "pct": min(pcts) if pcts else None,
+                      "error": None, "at": now}
+    elif data.get("quota_error"):
+        prev = store.get(key, {})
+        store[key] = {"host": host, "account": account, "tag": tag,
+                      "windows": prev.get("windows", []),
+                      "pct": prev.get("pct"),
+                      "error": str(data["quota_error"])[:200], "at": now}
+
+
 @app.post("/hook")
 @app.post("/agents/hook")
 async def hook(req: Request):
@@ -226,6 +249,12 @@ async def hook(req: Request):
     if event == "Hello":
         # init 招呼：只學帳號名，不動任何狀態（不然閒置的人會被叫醒）
         return {"ok": True}
+    if event == "Quota" and provider:
+        # 額度回報只更新額度，不刷新狀態計時（不然等你的人
+        # 每 5 分鐘被額度回報續命、永遠不睡著）
+        _apply_quota(provider, host, account,
+                     (data.get("tag") or "")[:4], data, now)
+        return {"ok": True}
     # 彙總狀態（生產線與 provider 狀態用）：最後一個事件說了算
     st = _hook_state.setdefault(provider, {"status": "idle", "task": "閒置",
                                            "subs": 0, "at": 0})
@@ -233,15 +262,6 @@ async def hook(req: Request):
     st["at"] = now
     # 每個 session 各記各的（辦公室座位用）：互不覆蓋，
     # first_seen 決定座位先後與主工程師是誰
-    if event == "Quota" and provider and data.get("quota"):
-        wins = data["quota"]
-        pcts = [w["remaining_pct"] for w in wins
-                if w.get("remaining_pct") is not None]
-        _quotas.setdefault(provider, {})[f"{host}/{account}"] = {
-            "host": host, "account": account,
-                              "tag": (data.get("tag") or "")[:4], "windows": wins,
-            "pct": min(pcts) if pcts else None, "at": now}
-        return {"ok": True}
     sid = data.get("session", "")
     if sid and provider:
         ss = _hook_sessions.setdefault(provider, {}).setdefault(
