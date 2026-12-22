@@ -12,6 +12,7 @@ fi
 if ! grep -qs '^[[:space:]]*account[[:space:]]*=[[:space:]]*[^[:space:]]' \
      "$HOME/.turmo-report.ini"; then
   echo "提醒：~/.turmo-report.ini 還沒填 account，VM 工程師標示會顯示位置代號而不是 @帳號"
+  echo "  VM 本機只要兩行：[collector] 底下 host = vm、account = 個人（範例 hooks/report.example.ini）"
 fi
 uv sync
 sudo systemctl restart turmo-collector
