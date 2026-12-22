@@ -100,10 +100,12 @@ def render_office(state, tick=0, main="claude_code",
     d.rounded_rectangle([8, 8, W - 8, H - 8], 10, fill=(30, 36, 52),
                         outline=(90, 110, 140), width=2)
     d.text((20, 14), "Agent 辦公室", font=_font(16), fill=(230, 237, 243))
-    x = 196
+    x = 150
+    SHORT = {"claude_code": "Claude", "codex": "Codex",
+             "antigravity": "Agy"}
     for name in order[:3]:
         d.ellipse([x, 18, x + 12, 30], outline=COLORS.get(name), width=3)
-        label = NAMES.get(name, name)
+        label = SHORT.get(name, NAMES.get(name, name))
         qs = [q for q in providers.get(name, {}).get("quotas", [])
               if q.get("pct") is not None]
         if qs:
