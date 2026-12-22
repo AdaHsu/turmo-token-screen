@@ -53,7 +53,7 @@ bash init.sh                       # 這台的 agent 也要被收集：裝 hooks
 
 ```powershell
 Copy-Item client\config.example.ini config.ini   # 填 url 與三個 token
-uv run python client\live.py
+uv run python client\client.py
 ```
 
 或跑 `package.cmd` 用 uvx + PyInstaller 打成單檔 `dist\turmo-client.exe`（免裝 Python），設定檔放 exe 旁邊（`turmo-client.ini` 或 `config.ini`）。
