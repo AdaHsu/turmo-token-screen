@@ -27,6 +27,18 @@ def _check(token: str | None):
         raise HTTPException(401, "bad relay token")
 
 
+def _vm_account():
+    """VM 自己那份額度的帳號名：讀 ~/.turmo-report.ini 的 account。"""
+    try:
+        import configparser
+        from pathlib import Path
+        c = configparser.ConfigParser()
+        c.read(Path.home() / ".turmo-report.ini", encoding="utf-8-sig")
+        return c.get("collector", "account", fallback="").strip()
+    except Exception:
+        return ""
+
+
 def _quota():
     now = time.time()
     if _quota_cache["snap"] is None or now - _quota_cache["at"] > QUOTA_TTL:
@@ -69,7 +81,8 @@ def state(x_relay_token: str | None = Header(default=None)):
                 st = {**st, "status": "idle", "task": "閒置",
                       "last_active_sec": int(age)}
         seats = _seats(p["name"], st)
-        quotas = [{"host": "vm", "account": "", "tag": "V", "windows": wins,
+        quotas = [{"host": "vm", "account": _vm_account(), "tag": "V",
+                   "windows": wins,
                    "pct": min(pcts) if pcts else None}]
         for q in _quotas.get(p["name"], {}).values():
             if time.time() - q["at"] < 1800:  # 30 分鐘沒回報視為過期

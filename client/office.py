@@ -110,7 +110,8 @@ def render_office(state, tick=0, main="claude_code",
               if q.get("pct") is not None]
         if qs:
             label += " " + " ".join(
-                f"@{q.get('tag') or '?'}{q['pct']:.0f}%" for q in qs)
+                f"{q.get('account') or '@' + (q.get('tag') or '?')}"
+                f"{q['pct']:.0f}%" for q in qs)
         d.text((x + 16, 15), label, font=_font(11), fill=(220, 228, 238))
         x += 18 + d.textlength(label, font=_font(11)) + 8
     fetched = state.get("fetched_at") or ""
