@@ -122,8 +122,9 @@ def _seats(name, st, now=None):
                 status, task = "idle", "閒置"
             host = ss.get("host", "")
             acct = ss.get("account", "")
-            tag = (ss.get("tag") or (host[:1].upper() if host else "")) + \
-                (acct[:2] if acct else "")
+            # 以帳號分，不以地點分；沒填帳號才退回位置代號
+            tag = acct[:4] or ss.get("tag") or \
+                (host[:1].upper() if host else "")
             seats.append({"label": f"{task}@{tag}" if tag else task,
                           "status": status, "host": host,
                           "main": i == 0, "last_active_sec": age})
