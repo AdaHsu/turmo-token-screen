@@ -5,7 +5,9 @@
 import configparser
 import json
 import socket
+import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -21,7 +23,112 @@ def _cfg():
             "host": g("host", socket.gethostname()),
             "relay_token": g("relay_token"),
             "cf_id": g("cf_access_client_id"),
-            "cf_secret": g("cf_access_client_secret")}
+            "cf_secret": g("cf_access_client_secret"),
+            "account": g("account")}
+
+
+def _post(cfg, obj):
+    headers = {"Content-Type": "application/json",
+               "User-Agent": "turmo-report/0.6"}
+    if cfg["relay_token"]:
+        headers["X-Relay-Token"] = cfg["relay_token"]
+    if cfg["cf_id"]:
+        headers["CF-Access-Client-Id"] = cfg["cf_id"]
+        headers["CF-Access-Client-Secret"] = cfg["cf_secret"]
+    req = urllib.request.Request(cfg["url"], data=json.dumps(obj).encode(),
+                                 headers=headers)
+    urllib.request.urlopen(req, timeout=10).read()
+
+
+def _get(url, headers):
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.loads(resp.read())
+
+
+def fetch_quota(provider):
+    """回傳 [{label, remaining_pct}]；失敗回 None（憑證過期等 agent 自己刷新）。"""
+    home = Path.home()
+    if provider == "claude_code":
+        cred = json.loads((home / ".claude" / ".credentials.json")
+                          .read_text(encoding="utf-8-sig"))
+        token = cred["claudeAiOauth"]["accessToken"]
+        data = _get("https://api.anthropic.com/api/oauth/usage", {
+            "Authorization": f"Bearer {token}",
+            "anthropic-beta": "oauth-2025-04-20",
+            "User-Agent": "turmo-report/0.6"})
+        out = []
+        for key, label in (("five_hour", "5h"), ("seven_day", "weekly")):
+            used = (data.get(key) or {}).get("utilization")
+            if used is not None:
+                out.append({"label": label, "remaining_pct": 100 - used})
+        return out or None
+    if provider == "codex":
+        tokens = json.loads((home / ".codex" / "auth.json")
+                            .read_text(encoding="utf-8-sig"))["tokens"]
+        data = _get("https://chatgpt.com/backend-api/wham/usage", {
+            "Authorization": f"Bearer {tokens['access_token']}",
+            "ChatGPT-Account-Id": tokens.get("account_id", ""),
+            "User-Agent": "turmo-report/0.6"})
+        out = []
+        rl = data.get("rate_limit") or {}
+        for key in ("primary_window", "secondary_window"):
+            w = rl.get(key) or {}
+            label = {18000: "5h", 604800: "weekly"}.get(
+                w.get("limit_window_seconds"))
+            if label and w.get("used_percent") is not None:
+                out.append({"label": label,
+                            "remaining_pct": 100 - w["used_percent"]})
+        return out or None
+    if provider == "antigravity":
+        out = subprocess.run(["agy", "usage", "--json"], capture_output=True,
+                             text=True, timeout=60)
+        data = json.loads(out.stdout)
+        wins = []
+        groups = (((data.get("command") or {}).get("data") or {})
+                  .get("groups") or [])
+        for g in groups:
+            for b in g.get("buckets", []):
+                if b.get("remaining_fraction") is not None:
+                    wins.append({"label": b.get("window", "?"),
+                                 "remaining_pct":
+                                     b["remaining_fraction"] * 100})
+        return wins or None
+    return None
+
+
+def quota_main(provider):
+    """背景子程序：收集自己這家額度並回報。不印任何東西。"""
+    try:
+        cfg = _cfg()
+        wins = fetch_quota(provider)
+        if wins:
+            _post(cfg, {"provider": provider, "event": "Quota",
+                        "host": cfg["host"], "account": cfg["account"],
+                        "quota": wins})
+    except Exception:
+        pass
+
+
+def maybe_quota(provider):
+    """距上次收集逾 5 分鐘就 spawn 背景子程序收集額度，不擋 hook。"""
+    try:
+        stamp = Path.home() / ".turmo" / f"quota-{provider}.stamp"
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        if stamp.exists() and time.time() - stamp.stat().st_mtime < 300:
+            return
+        stamp.touch()
+        kw = {}
+        if sys.platform == "win32":
+            kw["creationflags"] = subprocess.CREATE_NO_WINDOW | 0x8
+        else:
+            kw["start_new_session"] = True
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()),
+                          "--quota", provider],
+                         stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, **kw)
+    except Exception:
+        pass
 
 
 def main():
@@ -51,22 +158,14 @@ def main():
             target = name
             break
     cfg = _cfg()
-    payload = json.dumps({"provider": provider, "event": event,
-                          "tool": tool, "target": target, "host": cfg["host"],
-                          "session": data.get("session_id") or data.get("conversationId") or ""}).encode()
-    headers = {"Content-Type": "application/json",
-               "User-Agent": "turmo-report/0.6"}
-    if cfg["relay_token"]:
-        headers["X-Relay-Token"] = cfg["relay_token"]
-    if cfg["cf_id"]:
-        headers["CF-Access-Client-Id"] = cfg["cf_id"]
-        headers["CF-Access-Client-Secret"] = cfg["cf_secret"]
     try:
-        req = urllib.request.Request(cfg["url"], data=payload,
-                                     headers=headers)
-        urllib.request.urlopen(req, timeout=2).read()
+        _post(cfg, {"provider": provider, "event": event, "tool": tool,
+                    "target": target, "host": cfg["host"],
+                    "account": cfg["account"],
+                    "session": data.get("session_id") or data.get("conversationId") or ""})
     except Exception:
         pass  # collector 沒跑也不擋 agent
+    maybe_quota(provider)
     # Antigravity PreToolUse fail-closed：必須印 decision allow；
     # Claude Code 的 decision 只接受 approve|block，印 {} 才是放行
     if provider == "antigravity":
@@ -76,4 +175,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 2 and sys.argv[1] == "--quota":
+        quota_main(sys.argv[2])
+    else:
+        main()

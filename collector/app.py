@@ -69,7 +69,13 @@ def state(x_relay_token: str | None = Header(default=None)):
                 st = {**st, "status": "idle", "task": "閒置",
                       "last_active_sec": int(age)}
         seats = _seats(p["name"], st)
+        quotas = [{"host": "vm", "account": "", "windows": wins,
+                   "pct": min(pcts) if pcts else None}]
+        for q in _quotas.get(p["name"], {}).values():
+            if time.time() - q["at"] < 1800:  # 30 分鐘沒回報視為過期
+                quotas.append(q)
         providers.append({"name": p["name"], "seats": seats,
+                          "quotas": quotas,
                           "status": st.get("status", "idle"),
                           "task": st.get("task", ""),
                           "quota_pct": min(pcts) if pcts else None,
@@ -82,6 +88,7 @@ def state(x_relay_token: str | None = Header(default=None)):
 # ---- hooks 事件狀態（即時，檔案掃描兜底）----
 _hook_state = {}  # provider -> {status, task, subs, at}（彙總，生產線用）
 _hook_sessions = {}  # provider -> {session_id: {status, task, at, first_seen}}
+_quotas = {}  # provider -> {host/account: {host, account, windows, at}}
 
 
 def _seats(name, st, now=None):
@@ -101,7 +108,9 @@ def _seats(name, st, now=None):
             if status == "waiting" and age > 600:
                 status, task = "idle", "閒置"
             host = ss.get("host", "")
-            seats.append({"label": f"{task}@{host}" if host else task,
+            acct = ss.get("account", "")
+            tag = host + (f"·{acct}" if acct else "")
+            seats.append({"label": f"{task}@{tag}" if tag else task,
                           "status": status, "host": host,
                           "main": i == 0, "last_active_sec": age})
     else:
@@ -177,12 +186,21 @@ async def hook(req: Request):
     st["at"] = now
     # 每個 session 各記各的（辦公室座位用）：互不覆蓋，
     # first_seen 決定座位先後與主工程師是誰
-    sid = data.get("session", "")
     host = (data.get("host") or "")[:16]
+    account = (data.get("account") or "")[:16]
+    if event == "Quota" and provider and data.get("quota"):
+        wins = data["quota"]
+        pcts = [w["remaining_pct"] for w in wins
+                if w.get("remaining_pct") is not None]
+        _quotas.setdefault(provider, {})[f"{host}/{account}"] = {
+            "host": host, "account": account, "windows": wins,
+            "pct": min(pcts) if pcts else None, "at": now}
+        return {"ok": True}
+    sid = data.get("session", "")
     if sid and provider:
         ss = _hook_sessions.setdefault(provider, {}).setdefault(
             f"{host}:{sid}", {"status": "idle", "task": "閒置", "subs": 0,
-                              "host": host,
+                              "host": host, "account": account,
                               "at": now, "first_seen": now})
         _apply_event(ss, provider, event, tool, target)
         ss["at"] = now
