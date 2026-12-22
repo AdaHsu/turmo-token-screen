@@ -11,6 +11,7 @@
 每 5 秒抓一次狀態，畫面動畫 tick 每幀推進；抓不到就保留最後一幀。
 """
 import argparse
+print("turmo-client 啟動中...", flush=True)
 import configparser
 import json
 import os
@@ -37,9 +38,12 @@ def load_config() -> dict:
                        Path(__file__).parent)]
     for cand in cands:
         if cand.exists():
-            print(f"設定檔：{cand}")
+            print(f"設定檔：{cand}", flush=True)
             cfg.read(cand, encoding="utf-8-sig")
             break
+    else:
+        print("找不到設定檔（找過作業目錄、程式目錄、client/ 的 "
+              "turmo-client.ini / config.ini）", flush=True)
     vm = cfg["vm"] if cfg.has_section("vm") else {}
     office = cfg["display"] if cfg.has_section("display") else (cfg["office"] if cfg.has_section("office") else {})
     return {
@@ -94,15 +98,15 @@ def main():
         cfg["mode"] = "office"
     args.office = cfg.get("mode") == "office"
     if not cfg["url"]:
-        print("config.ini 沒填 url，照 config.example.ini 複製一份填好")
+        print("config.ini 沒填 url，照 config.example.ini 複製一份填好", flush=True)
         return
-    print(f"連線目標：{cfg['url']}")
+    print(f"連線目標：{cfg['url']}", flush=True)
     state, last_error = None, ""
     try:
         state = fetch(cfg)
     except Exception as e:
         last_error = str(e)
-        print(f"連線失敗：{e}（螢幕顯示錯誤畫面，持續重試）")
+        print(f"連線失敗：{e}（螢幕顯示錯誤畫面，持續重試）", flush=True)
         print("檢查：VM collector 有沒有跑、config.ini url 對不對、"
               "走 Tunnel 時 Access token 填了沒")
     if args.preview:
@@ -114,11 +118,11 @@ def main():
             render_office(state, 0, main=cfg.get("office_main", "claude_code"), subs_order=cfg.get("office_subs", ("codex", "antigravity"))).save(out)
         else:
             render_production(state, 0).save(out)
-        print("saved", out)
+        print("saved", out, flush=True)
         return
     from screen import Screen
     scr = Screen()
-    print("送畫面中，Ctrl+C 結束")
+    print("送畫面中，Ctrl+C 結束", flush=True)
     tick, last_fetch = 0, 0.0
     try:
         while True:
@@ -128,7 +132,7 @@ def main():
                     last_error = ""
                 except Exception as e:
                     last_error = str(e)
-                    print("抓狀態失敗：", e)
+                    print("抓狀態失敗：", e, flush=True)
                 last_fetch = time.time()
             if state is None:
                 frame = error_frame(last_error, office=args.office)
@@ -169,7 +173,7 @@ def main():
             scr.show(frame)
         except Exception:
             pass
-        print("全員下班，結束")
+        print("全員下班，結束", flush=True)
 
 
 if __name__ == "__main__":
