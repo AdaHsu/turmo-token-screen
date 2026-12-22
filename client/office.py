@@ -171,8 +171,14 @@ def render_office(state, tick=0, main="claude_code",
             if status == "waiting":
                 label = "等你!"
         if label:
-            tw = d.textlength(label, font=_font(12))
-            d.text((cx - tw / 2, base + 10), label, font=_font(12),
-                   fill=(210, 153, 34) if label == "等你!"
-                   else (230, 237, 243))
+            # 兩行：第一行做什麼，第二行 @位置（@ 後面拆下來）
+            lines = label.split("@", 1)
+            if len(lines) == 2:
+                lines = [lines[0], "@" + lines[1]]
+            for j, line in enumerate(lines):
+                tw = d.textlength(line, font=_font(12))
+                d.text((cx - tw / 2, base + 8 + j * 15), line,
+                       font=_font(12),
+                       fill=(210, 153, 34) if label == "等你!"
+                       else (230, 237, 243))
     return img

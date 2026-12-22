@@ -24,7 +24,7 @@ def _cfg():
             "relay_token": g("relay_token"),
             "cf_id": g("cf_access_client_id"),
             "cf_secret": g("cf_access_client_secret"),
-            "account": g("account")}
+            "account": g("account"), "tag": g("tag")}
 
 
 def _post(cfg, obj):
@@ -104,7 +104,7 @@ def quota_main(provider):
         wins = fetch_quota(provider)
         if wins:
             _post(cfg, {"provider": provider, "event": "Quota",
-                        "host": cfg["host"], "account": cfg["account"],
+                        "host": cfg["host"], "account": cfg["account"], "tag": cfg["tag"],
                         "quota": wins})
     except Exception:
         pass
@@ -161,7 +161,7 @@ def main():
     try:
         _post(cfg, {"provider": provider, "event": event, "tool": tool,
                     "target": target, "host": cfg["host"],
-                    "account": cfg["account"],
+                    "account": cfg["account"], "tag": cfg["tag"],
                     "session": data.get("session_id") or data.get("conversationId") or ""})
     except Exception:
         pass  # collector 沒跑也不擋 agent

@@ -109,7 +109,7 @@ def _seats(name, st, now=None):
                 status, task = "idle", "閒置"
             host = ss.get("host", "")
             acct = ss.get("account", "")
-            tag = (host[:1].upper() if host else "") + \
+            tag = (ss.get("tag") or (host[:1].upper() if host else "")) + \
                 (acct[:2] if acct else "")
             seats.append({"label": f"{task}@{tag}" if tag else task,
                           "status": status, "host": host,
@@ -194,7 +194,8 @@ async def hook(req: Request):
         pcts = [w["remaining_pct"] for w in wins
                 if w.get("remaining_pct") is not None]
         _quotas.setdefault(provider, {})[f"{host}/{account}"] = {
-            "host": host, "account": account, "windows": wins,
+            "host": host, "account": account,
+                              "tag": (data.get("tag") or "")[:4], "windows": wins,
             "pct": min(pcts) if pcts else None, "at": now}
         return {"ok": True}
     sid = data.get("session", "")
@@ -202,6 +203,7 @@ async def hook(req: Request):
         ss = _hook_sessions.setdefault(provider, {}).setdefault(
             f"{host}:{sid}", {"status": "idle", "task": "閒置", "subs": 0,
                               "host": host, "account": account,
+                              "tag": (data.get("tag") or "")[:4],
                               "at": now, "first_seen": now})
         _apply_event(ss, provider, event, tool, target)
         ss["at"] = now
