@@ -33,7 +33,10 @@ def _cfg(provider=None):
         account = c.get(SECTIONS.get(provider, provider), "account",
                         fallback="").strip() \
             or g(f"account_{provider}")
-    return {"url": g("url") or "http://127.0.0.1:8765/hook",
+    url = g("url") or "http://127.0.0.1:8765/hook"
+    if not url.rstrip("/").endswith("/hook"):
+        url = url.rstrip("/") + "/hook"  # 填 base 網址也行，程式補路徑
+    return {"url": url,
             "host": g("host") or socket.gethostname(),
             "relay_token": g("relay_token"),
             "cf_id": g("cf_access_client_id"),

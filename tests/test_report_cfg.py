@@ -51,3 +51,10 @@ def test_host_defaults_to_hostname(tmp_path, monkeypatch):
     assert report._cfg("codex")["host"] == socket.gethostname()
     _write_ini(tmp_path, monkeypatch, "[codex]\naccount = 個人\n")
     assert report._cfg("codex")["host"] == socket.gethostname()
+
+
+def test_url_base_gets_hook_appended(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".turmo-report.ini").write_text(
+        "[collector]\nurl = https://example.net/agents\n")
+    assert report._cfg("codex")["url"] == "https://example.net/agents/hook"
