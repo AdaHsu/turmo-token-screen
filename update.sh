@@ -9,10 +9,10 @@ if [ -f "$HOME/.turmo/report.py" ]; then
   cp hooks/report.py "$HOME/.turmo/report.py"
   echo "hooks report.py 已更新（~/.turmo/report.py）"
 fi
-if ! grep -qs '^[[:space:]]*account[[:space:]]*=[[:space:]]*[^[:space:]]' \
+if ! grep -qsE '^[[:space:]]*account(_[a-z_]+)?[[:space:]]*=[[:space:]]*[^[:space:]]' \
      "$HOME/.turmo-report.ini"; then
   echo "提醒：~/.turmo-report.ini 還沒填 account，VM 工程師標示會顯示位置代號而不是 @帳號"
-  echo "  VM 本機只要兩行：[collector] 底下 host = vm、account = 個人（範例 hooks/report.example.ini）"
+  echo "  VM 本機格式：[collector] 底下 host = vm，帳號分家設 account_claude_code / account_codex / account_antigravity（範例 hooks/report.example.ini）"
 fi
 uv sync
 sudo systemctl restart turmo-collector

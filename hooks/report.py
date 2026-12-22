@@ -12,10 +12,13 @@ import urllib.request
 from pathlib import Path
 
 
-def _cfg():
+def _cfg(provider=None):
     """跨主機回報設定 ~/.turmo-report.ini：
     [collector] url / host / relay_token / cf_access_client_id /
-    cf_access_client_secret。沒設定檔 = 本機 collector（VM 現況）。"""
+    cf_access_client_secret。沒設定檔 = 本機 collector（VM 現況）。
+    帳號分家設：account_<provider>（account_claude_code /
+    account_codex / account_antigravity）優先，沒設才用 account
+    當三家共同預設——同一台上三家可能是不同帳號。"""
     c = configparser.ConfigParser()
     c.read(Path.home() / ".turmo-report.ini", encoding="utf-8-sig")
     g = lambda k, d="": c.get("collector", k, fallback=d).strip()
@@ -24,7 +27,9 @@ def _cfg():
             "relay_token": g("relay_token"),
             "cf_id": g("cf_access_client_id"),
             "cf_secret": g("cf_access_client_secret"),
-            "account": g("account"), "tag": g("tag")}
+            "account": (g(f"account_{provider}") if provider else "")
+                       or g("account"),
+            "tag": g("tag")}
 
 
 def _post(cfg, obj):
@@ -100,7 +105,7 @@ def fetch_quota(provider):
 def quota_main(provider):
     """背景子程序：收集自己這家額度並回報。不印任何東西。"""
     try:
-        cfg = _cfg()
+        cfg = _cfg(provider)
         wins = fetch_quota(provider)
         if wins:
             _post(cfg, {"provider": provider, "event": "Quota",
@@ -157,7 +162,7 @@ def main():
         if kw in cmd and name != provider:
             target = name
             break
-    cfg = _cfg()
+    cfg = _cfg(provider)
     try:
         _post(cfg, {"provider": provider, "event": event, "tool": tool,
                     "target": target, "host": cfg["host"],

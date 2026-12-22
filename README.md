@@ -40,7 +40,7 @@ bash collector/install-systemd.sh  # collector 裝成 systemd 服務
 bash init.sh                       # 三家 hooks 合併進各自設定（重複跑安全）
 ```
 
-之後更新：解壓覆蓋後 `bash update.sh`（hooks 設定不用重跑，update.sh 會連 `~/.turmo/report.py` 複本一起更新；VM 工程師標示要顯示 `@帳號`，家目錄 `.turmo-report.ini` 填 `account = 個人` 之類）。collector 也可以跑在 Windows 上（`server.cmd`），前提是三家 agent 登入在那台。
+之後更新：解壓覆蓋後 `bash update.sh`（hooks 設定不用重跑，update.sh 會連 `~/.turmo/report.py` 複本一起更新；VM 工程師標示要顯示 `@帳號`，家目錄 `.turmo-report.ini` 帳號分家填 `account_claude_code`／`account_codex`／`account_antigravity`（`account` 是三家共同預設））。collector 也可以跑在 Windows 上（`server.cmd`），前提是三家 agent 登入在那台。
 
 顯示端（插螢幕的 PC）：
 

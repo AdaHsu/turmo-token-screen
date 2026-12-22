@@ -27,13 +27,19 @@ def _check(token: str | None):
         raise HTTPException(401, "bad relay token")
 
 
-def _vm_account():
-    """VM 自己那份額度的帳號名：讀 ~/.turmo-report.ini 的 account。"""
+def _vm_account(provider=None):
+    """VM 自己那份額度的帳號名：讀 ~/.turmo-report.ini，
+    account_<provider> 優先，沒設才用 account 共同預設。"""
     try:
         import configparser
         from pathlib import Path
         c = configparser.ConfigParser()
         c.read(Path.home() / ".turmo-report.ini", encoding="utf-8-sig")
+        if provider:
+            acct = c.get("collector", f"account_{provider}",
+                         fallback="").strip()
+            if acct:
+                return acct
         return c.get("collector", "account", fallback="").strip()
     except Exception:
         return ""
@@ -84,8 +90,8 @@ def state(x_relay_token: str | None = Header(default=None)):
         if seats and not seats[0].get("account") \
                 and not seats[0].get("host"):
             # 檔案掃描的主工程師就是 VM 自己那個帳號
-            seats[0]["account"] = _vm_account()
-        quotas = [{"host": "vm", "account": _vm_account(), "tag": "V",
+            seats[0]["account"] = _vm_account(p["name"])
+        quotas = [{"host": "vm", "account": _vm_account(p["name"]), "tag": "V",
                    "windows": wins,
                    "pct": min(pcts) if pcts else None}]
         for q in _quotas.get(p["name"], {}).values():

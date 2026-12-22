@@ -83,3 +83,13 @@ def test_seat_carries_account_for_quota_label():
     assert seats[0]["label"] == "改 code@公司"
     assert seats[0]["account"] == "公司"
     assert seats[0]["host"] == "office"
+
+
+def test_vm_account_per_provider(tmp_path, monkeypatch):
+    (tmp_path / ".turmo-report.ini").write_text(
+        "[collector]\nhost = vm\naccount = 個人\n"
+        "account_claude_code = 公司\n", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert app._vm_account("claude_code") == "公司"
+    assert app._vm_account("codex") == "個人"
+    assert app._vm_account() == "個人"
