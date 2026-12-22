@@ -22,7 +22,7 @@ AWAY = ["翹班中", "上廁所", "請假了", "發呆中", "買咖啡"]
 # 大包（main provider）的主工程師永遠在場，閒置只抽在場標籤
 MAIN_IDLE = ["發呆中", "放空中", "摸魚中", "想事情"]
 PRESENT = {"待命中", "發呆中"}
-DESK = (160, 60, 70)  # 辦公桌一直都在：有人沒人同一張桌子，不淡化
+# 辦公桌一直都在：有人沒人同一張桌子，不淡化；顏色配合該家 agent
 _idle_labels = {}
 
 
@@ -54,16 +54,16 @@ def _person(d, cx, base, color, r=8, state="working", tick=0):
               fill=(235, 238, 242))
     d.polygon([(cx - 2, base - 13), (cx + 2, base - 13), (cx, base - 3)],
               fill=(200, 40, 50))
-    _desk(d, cx, base)
+    _desk(d, cx, base, color)
 
 
-def _desk(d, cx, base):
-    d.line([cx - 30, base, cx + 30, base], fill=DESK, width=4)
+def _desk(d, cx, base, color):
+    d.line([cx - 30, base, cx + 30, base], fill=color, width=4)
 
 
-def _empty_desk(d, cx, base):
+def _empty_desk(d, cx, base, color):
     # 人不在，桌子還在：跟有人時同一張桌子，不縮短、不淡化
-    _desk(d, cx, base)
+    _desk(d, cx, base, color)
 
 
 def _seats_for(p):
@@ -196,15 +196,16 @@ def render_office(state, tick=0, main="claude_code",
     for i, cell in enumerate(grid):
         cx = 56 + (i % 5) * 92
         base = 100 + (i // 5) * 84
+        row_color = COLORS.get(order[i // 5], (200, 200, 200))
         if cell is None:
-            _empty_desk(d, cx, base)
+            _empty_desk(d, cx, base, row_color)
             continue
         name, s = cell
         if name == "overflow":
             d.text((cx - 14, base - 34), s["label"], font=_font(20),
                    fill=(230, 237, 243))
             _draw_centered(d, cx, base + 10, "後面忙碌", (160, 170, 185))
-            _empty_desk(d, cx, base)
+            _empty_desk(d, cx, base, row_color)
             continue
         color = COLORS.get(name, (200, 200, 200))
         status = s.get("status", "idle")
@@ -212,7 +213,7 @@ def render_office(state, tick=0, main="claude_code",
         if s.get("main"):
             if label == "下班了":
                 note_active(name)
-                _empty_desk(d, cx, base)
+                _empty_desk(d, cx, base, color)
             elif status == "working":
                 note_active(name)
                 _person(d, cx, base, color, tick=tick + i)
@@ -226,7 +227,7 @@ def render_office(state, tick=0, main="claude_code",
                 if name == main or label in PRESENT:
                     _person(d, cx, base, color, state="idle", tick=tick + i)
                 else:
-                    _empty_desk(d, cx, base)
+                    _empty_desk(d, cx, base, color)
         else:
             _person(d, cx, base, color,
                     state=status if status in ("waiting", "idle")
