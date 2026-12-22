@@ -24,6 +24,7 @@ MAIN_IDLE = ["發呆中", "放空中", "摸魚中", "想事情"]
 PRESENT = {"待命中", "發呆中"}
 # 辦公桌一直都在：有人沒人同一張桌子，不淡化；顏色配合該家 agent
 _idle_labels = {}
+_was_waiting = set()  # client 自己記誰在等你：舊 collector 逾時只說 idle
 
 
 def idle_label(name, idle_sec, main_provider=False):
@@ -221,6 +222,16 @@ def render_office(state, tick=0, main="claude_code",
         color = COLORS.get(name, (200, 200, 200))
         status = s.get("status", "idle")
         label, _ = _split_label(s)
+        # 舊 collector 相容：等你的人被改成 idle 且逾 10 分鐘 = 睡著了
+        wkey = (name, s.get("account", ""), s.get("host", ""),
+                bool(s.get("main")))
+        if status == "waiting":
+            _was_waiting.add(wkey)
+        elif status == "idle" and wkey in _was_waiting and \
+                (s.get("last_active_sec") or 0) > 600:
+            status = "sleeping"
+        elif status == "working":
+            _was_waiting.discard(wkey)
         if s.get("main"):
             if label == "下班了":
                 note_active(name)
