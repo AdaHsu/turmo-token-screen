@@ -69,7 +69,7 @@ def state(x_relay_token: str | None = Header(default=None)):
                 st = {**st, "status": "idle", "task": "閒置",
                       "last_active_sec": int(age)}
         seats = _seats(p["name"], st)
-        quotas = [{"host": "vm", "account": "", "windows": wins,
+        quotas = [{"host": "vm", "account": "", "tag": "V", "windows": wins,
                    "pct": min(pcts) if pcts else None}]
         for q in _quotas.get(p["name"], {}).values():
             if time.time() - q["at"] < 1800:  # 30 分鐘沒回報視為過期
