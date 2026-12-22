@@ -60,3 +60,13 @@ def test_no_hook_session_falls_back_to_file_scan():
                        now=2000)
     assert [s["label"] for s in seats] == ["無 session", "sub"]
     assert seats[0]["main"]
+
+
+def test_cross_host_sessions_seat_separately_with_host_label():
+    app._hook_sessions["claude_code"] = {
+        "vm:s1": {"status": "working", "task": "改 code", "host": "vm",
+                  "at": 1000, "first_seen": 900},
+        "office:s1": {"status": "working", "task": "跑測試", "host": "office",
+                      "at": 1000, "first_seen": 950}}
+    seats = app._seats("claude_code", {"subs": []}, now=1010)
+    assert [s["label"] for s in seats] == ["改 code@vm", "跑測試@office"]

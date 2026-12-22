@@ -100,7 +100,9 @@ def _seats(name, st, now=None):
             status, task = ss["status"], ss["task"]
             if status == "waiting" and age > 600:
                 status, task = "idle", "閒置"
-            seats.append({"label": task, "status": status,
+            host = ss.get("host", "")
+            seats.append({"label": f"{task}@{host}" if host else task,
+                          "status": status, "host": host,
                           "main": i == 0, "last_active_sec": age})
     else:
         seats = [{"label": st.get("task", ""),
@@ -156,7 +158,13 @@ def _apply_event(st, provider, event, tool, target):
 
 
 @app.post("/hook")
+@app.post("/agents/hook")
 async def hook(req: Request):
+    # 本機（VM 自己的 hooks / Tunnel 轉入）免 token；區網其他主機
+    # 直連要帶 relay token。Tunnel 路徑由 Access service token 把關。
+    if (RELAY_TOKEN and req.client and req.client.host != "127.0.0.1"
+            and req.headers.get("x-relay-token") != RELAY_TOKEN):
+        raise HTTPException(401, "bad relay token")
     data = await req.json()
     provider, event, tool = (data.get("provider"), data.get("event", ""),
                              data.get("tool", ""))
@@ -170,10 +178,12 @@ async def hook(req: Request):
     # 每個 session 各記各的（辦公室座位用）：互不覆蓋，
     # first_seen 決定座位先後與主工程師是誰
     sid = data.get("session", "")
+    host = (data.get("host") or "")[:16]
     if sid and provider:
         ss = _hook_sessions.setdefault(provider, {}).setdefault(
-            sid, {"status": "idle", "task": "閒置", "subs": 0,
-                  "at": now, "first_seen": now})
+            f"{host}:{sid}", {"status": "idle", "task": "閒置", "subs": 0,
+                              "host": host,
+                              "at": now, "first_seen": now})
         _apply_event(ss, provider, event, tool, target)
         ss["at"] = now
     if event == "Stop" and provider:

@@ -2,11 +2,26 @@
 """三家 agent 共用 hook：讀 stdin 事件 JSON，POST 到 collector /hook。
 永遠快速回 allow、不擋事；只送事件類型與工具名，不送 prompt 內容。
 用法（設定檔裡）：report.py claude_code|codex|antigravity"""
+import configparser
 import json
+import socket
 import sys
 import urllib.request
+from pathlib import Path
 
-COLLECTOR = "http://127.0.0.1:8765/hook"
+
+def _cfg():
+    """跨主機回報設定 ~/.turmo-report.ini：
+    [collector] url / host / relay_token / cf_access_client_id /
+    cf_access_client_secret。沒設定檔 = 本機 collector（VM 現況）。"""
+    c = configparser.ConfigParser()
+    c.read(Path.home() / ".turmo-report.ini", encoding="utf-8-sig")
+    g = lambda k, d="": c.get("collector", k, fallback=d).strip()
+    return {"url": g("url", "http://127.0.0.1:8765/hook"),
+            "host": g("host", socket.gethostname()),
+            "relay_token": g("relay_token"),
+            "cf_id": g("cf_access_client_id"),
+            "cf_secret": g("cf_access_client_secret")}
 
 
 def main():
@@ -35,13 +50,20 @@ def main():
         if kw in cmd and name != provider:
             target = name
             break
+    cfg = _cfg()
     payload = json.dumps({"provider": provider, "event": event,
-                          "tool": tool, "target": target,
+                          "tool": tool, "target": target, "host": cfg["host"],
                           "session": data.get("session_id") or data.get("conversationId") or ""}).encode()
+    headers = {"Content-Type": "application/json",
+               "User-Agent": "turmo-report/0.6"}
+    if cfg["relay_token"]:
+        headers["X-Relay-Token"] = cfg["relay_token"]
+    if cfg["cf_id"]:
+        headers["CF-Access-Client-Id"] = cfg["cf_id"]
+        headers["CF-Access-Client-Secret"] = cfg["cf_secret"]
     try:
-        req = urllib.request.Request(
-            COLLECTOR, data=payload,
-            headers={"Content-Type": "application/json"})
+        req = urllib.request.Request(cfg["url"], data=payload,
+                                     headers=headers)
         urllib.request.urlopen(req, timeout=2).read()
     except Exception:
         pass  # collector 沒跑也不擋 agent
