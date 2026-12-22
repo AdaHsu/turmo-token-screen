@@ -69,4 +69,17 @@ def test_cross_host_sessions_seat_separately_with_host_label():
         "office:s1": {"status": "working", "task": "跑測試", "host": "office",
                       "at": 1000, "first_seen": 950}}
     seats = app._seats("claude_code", {"subs": []}, now=1010)
-    assert [s["label"] for s in seats] == ["改 code@vm", "跑測試@office"]
+    # 沒填帳號才退回位置代號（host 首字母大寫）
+    assert [s["label"] for s in seats] == ["改 code@V", "跑測試@O"]
+
+
+def test_seat_carries_account_for_quota_label():
+    # 工程師標示以帳號分：座位要帶 account/host 給 client 對額度
+    app._hook_sessions["claude_code"] = {
+        "office:s1": {"status": "working", "task": "改 code",
+                      "host": "office", "account": "公司", "tag": "O",
+                      "at": 1000, "first_seen": 900}}
+    seats = app._seats("claude_code", {"subs": []}, now=1010)
+    assert seats[0]["label"] == "改 code@公司"
+    assert seats[0]["account"] == "公司"
+    assert seats[0]["host"] == "office"
