@@ -93,7 +93,7 @@ def _idle_too_long(s):
     age = s.get("last_active_sec")
     if age is None or age <= 600:
         return False
-    return s.get("status") in ("idle", "waiting")
+    return s.get("status") in ("idle", "waiting", "sleeping")
 
 
 def select_seats(people):
@@ -230,14 +230,12 @@ def render_office(state, tick=0, main="claude_code",
                 _person(d, cx, base, color, tick=tick + i)
             elif status == "waiting":
                 note_active(name)
-                if (s.get("last_active_sec") or 0) >= 300:
-                    label = "睡著了"
-                    _person(d, cx, base, color, state="sleeping",
-                            tick=tick + i)
-                else:
-                    label = "等你!"
-                    _person(d, cx, base, color, state="waiting",
-                            tick=tick + i)
+                label = "等你!"
+                _person(d, cx, base, color, state="waiting", tick=tick + i)
+            elif status == "sleeping":
+                # 等太久在座位上睡著，人還在，不是空位
+                label = "睡著了"
+                _person(d, cx, base, color, state="sleeping", tick=tick + i)
             else:
                 label = idle_label(name, s.get("last_active_sec") or 0,
                                    main_provider=(name == main))
@@ -246,15 +244,14 @@ def render_office(state, tick=0, main="claude_code",
                 else:
                     _empty_desk(d, cx, base, color)
         else:
-            asleep = (status == "waiting"
-                      and (s.get("last_active_sec") or 0) >= 300)
             _person(d, cx, base, color,
-                    state="sleeping" if asleep else
-                    status if status in ("waiting", "idle")
-                    else "working",
+                    state=status if status in
+                    ("waiting", "idle", "sleeping") else "working",
                     tick=tick + i)
             if status == "waiting":
-                label = "睡著了" if asleep else "等你!"
+                label = "等你!"
+            elif status == "sleeping":
+                label = "睡著了"
         if label:
             _draw_centered(d, cx, base + 8, label,
                            (210, 153, 34) if label == "等你!"

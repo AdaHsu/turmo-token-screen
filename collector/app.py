@@ -128,8 +128,9 @@ def _seats(name, st, now=None):
     """辦公室座位清單：有 hook session 就一人一張座位（依 session 出現
     先後，第一個是主工程師），不再把彙總狀態多算一個人；沒有 hook
     session 才用檔案掃描的彙總狀態當主工程師。sub 接在 session 後面。
-    waiting 逾 10 分鐘轉 idle（client 據此把閒置太久的第一個移出、
-    第二個升主工程師）；working 不逾期。"""
+    waiting 逾 10 分鐘轉 sleeping（在座位上睡著，不是空位；
+    client 據此把睡太久的第一個移出、第二個升主工程師）；
+    working 不逾期。"""
     now = time.time() if now is None else now
     sessions = sorted(_hook_sessions.get(name, {}).values(),
                       key=lambda ss: ss["first_seen"])
@@ -139,7 +140,7 @@ def _seats(name, st, now=None):
             age = int(now - ss["at"])
             status, task = ss["status"], ss["task"]
             if status == "waiting" and age > 600:
-                status, task = "idle", "閒置"
+                status, task = "sleeping", "睡著了"
             host = ss.get("host", "")
             acct = ss.get("account", "")
             # 以帳號分，不以地點分；沒填帳號才退回位置代號

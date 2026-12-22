@@ -106,3 +106,13 @@ def test_local_account_from_init_hello():
         "host": app._local_host(), "account": "Plus", "at": 100}
     assert app._local_account("codex") == "Plus"
     app._reported_accounts.clear()
+
+
+def test_waiting_over_10min_sleeps_not_empty():
+    app._hook_sessions.clear()
+    app._hook_sessions["codex"] = {"s1": {
+        "status": "waiting", "task": "等你確認", "at": 0,
+        "first_seen": 0, "host": "Agent", "account": "Plus"}}
+    seats = app._seats("codex", {}, now=601)
+    assert seats[0]["status"] == "sleeping"
+    app._hook_sessions.clear()
