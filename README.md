@@ -51,7 +51,7 @@ uv run python client\live.py
 
 或跑 `package.cmd` 用 uvx + PyInstaller 打成單檔 `dist\turmo-client.exe`（免裝 Python），設定檔放 exe 旁邊（`turmo-client.ini` 或 `config.ini`）。
 
-跨主機回報（其他主機也有 agent 在跑）：中央 collector 不變，每台主機只裝 hooks 回報狀態，座位標籤帶 `@帳號 剩餘%`，同一家跨主機 session 坐同一排。該主機家目錄放 `.turmo-report.ini`（範例 `hooks/report.example.ini`；區網直連 VM 填內網 url + relay token，辦公室走 Tunnel 填 `/agents/hook` + Access service token），再跑 `init.cmd`（Windows）或 `python3 hooks/init_hooks.py`（Linux）。額度由各主機 report.py 順便收集（被 hook 叫到且距上次逾 5 分鐘時，背景讀本機憑證打 usage 端點、只送百分比，token 不離開本機；憑證過期就跳過，等 agent 自己刷新）；其他主機沒有檔案掃描兜底，Codex hooks 要在該主機 Settings > Hooks 批准。
+跨主機回報（其他主機也有 agent 在跑）：中央 collector 不變，每台主機只裝 hooks 回報狀態，座位標籤帶 `@帳號 剩餘%`，同一家跨主機 session 坐同一排。該主機家目錄放 `.turmo-report.ini`（範例 `hooks/.turmo-report.example.ini`；區網直連 VM 填內網 url + relay token，辦公室走 Tunnel 填 `/agents/hook` + Access service token），再跑 `init.cmd`（Windows）或 `python3 hooks/init_hooks.py`（Linux）。額度由各主機 report.py 順便收集（被 hook 叫到且距上次逾 5 分鐘時，背景讀本機憑證打 usage 端點、只送百分比，token 不離開本機；憑證過期就跳過，等 agent 自己刷新）；其他主機沒有檔案掃描兜底，Codex hooks 要在該主機 Settings > Hooks 批准。
 
 只想先看螢幕會不會亮（免收集端）：
 
@@ -67,7 +67,7 @@ uv run python client\demo.py          # 生產線假資料示範，真送畫面
 | 設定檔 | 路徑 | 誰讀 | 內容 | 何時改 |
 |---|---|---|---|---|
 | `.turmo-collector.env` | VM 家目錄 `~/.turmo-collector.env` | collector（systemd `EnvironmentFile`） | 一行 `RELAY_TOKEN=...`，驗證連進來的人 | 不用手改，`install-systemd.sh` 從 `~/.turmo-token` 自動寫；換 token 時才動 |
-| `.turmo-report.ini` | 每台有 agent 的主機家目錄 `~/.turmo-report.ini`（Windows `%USERPROFILE%\.turmo-report.ini`） | 該主機的 `report.py`（hooks 回報端）；VM 上 collector 也讀它拿本機三家帳號名 | `[collector]` url／token（VM 本機留空走本機）、`[claude]`／`[codex]`／`[antigravity]` 各自的 `account`；`host` 留空取主機名稱 | 新增主機、換帳號時；範本 `hooks/report.example.ini` |
+| `.turmo-report.ini` | 每台有 agent 的主機家目錄 `~/.turmo-report.ini`（Windows `%USERPROFILE%\.turmo-report.ini`） | 該主機的 `report.py`（hooks 回報端）；VM 上 collector 也讀它拿本機三家帳號名 | `[collector]` url／token（VM 本機留空走本機）、`[claude]`／`[codex]`／`[antigravity]` 各自的 `account`；`host` 留空取主機名稱 | 新增主機、換帳號時；範本 `hooks/.turmo-report.example.ini` |
 | `config.ini`（或 `turmo-client.ini`） | 插螢幕的 PC，exe／程式旁邊 | 螢幕 client | `[vm]` collector url＋Access／relay token、`[display]` 模式／三排順序／方向 | 換連線方式或顯示偏好時；範本 `client/config.example.ini` |
 
 

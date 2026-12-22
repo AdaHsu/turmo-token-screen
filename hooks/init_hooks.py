@@ -52,4 +52,4 @@ for provider, (path, events) in EVENTS.items():
                     encoding="utf-8")
     print(f"{provider}: {path} 新增 {added} 個 hook")
 print("完成。agent 新 session 起生效。跨主機回報先寫 ~/.turmo-report.ini"
-      "（範例 hooks/report.example.ini）；Codex hooks 要在 Settings > Hooks 批准。")
+      "（範例 hooks/.turmo-report.example.ini）；Codex hooks 要在 Settings > Hooks 批准。")
