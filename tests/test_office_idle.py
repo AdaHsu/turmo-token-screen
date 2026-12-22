@@ -9,6 +9,7 @@ AWAY = ["翹班中", "上廁所", "請假了", "發呆中", "買咖啡"]
 
 def setup_function():
     office._idle_labels.clear()
+    office._was_waiting.clear()
 
 
 def test_under_5min_is_standby():
@@ -73,6 +74,41 @@ def test_idle_extra_session_leaves_seat():
                                   _seat("閒置", "idle", 601),
                                   {"label": "sub", "status": "working"}])
     assert [p["label"] for p in people] == ["改 code", "sub"]
+
+
+def test_sleeping_extra_session_stays_seated():
+    # 等你逾 10 分鐘是睡著了，人留座位上，不是空位（非主工程師也一樣）
+    people = office.select_seats([_seat("改 code"),
+                                  _seat("睡著了", "sleeping", 601)])
+    assert [p["label"] for p in people] == ["改 code", "睡著了"]
+    assert not people[1]["main"]
+
+
+def test_waiting_too_long_sleeps_and_stays_seated():
+    people = office._apply_sleeping("codex", [
+        _seat("改 code"), _seat("等你確認", "waiting", 601)])
+    assert people[1]["status"] == "sleeping"
+    people = office.select_seats(people)
+    assert [p["label"] for p in people] == ["改 code", "等你確認"]
+
+
+def test_old_collector_idle_after_waiting_sleeps():
+    # 舊 collector 逾時只說 idle：client 記得他等過你，逾 10 分鐘算睡著
+    office._apply_sleeping("codex", [
+        {**_seat("等你確認", "waiting", 60),
+         "account": "Plus", "host": "Agent"}])
+    people = office._apply_sleeping("codex", [
+        _seat("改 code"),
+        {**_seat("閒置", "idle", 601), "account": "Plus", "host": "Agent"}])
+    assert people[1]["status"] == "sleeping"
+    assert len(office.select_seats(people)) == 2
+
+
+def test_first_sleeping_promotes_second():
+    people = office.select_seats([_seat("睡著了", "sleeping", 601),
+                                  _seat("改 code")])
+    assert [p["label"] for p in people] == ["改 code"]
+    assert people[0]["main"]
 
 
 def test_empty_row_still_has_main_engineer():

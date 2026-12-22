@@ -97,9 +97,32 @@ def _idle_too_long(s):
     return s.get("status") in ("idle", "waiting", "sleeping")
 
 
+def _apply_sleeping(name, people):
+    """等你逾 10 分鐘 = 在座位上睡著了 U U，人還在，不是空位。
+    新 collector 直接給 sleeping；舊 collector 逾時只說 idle，
+    client 自己記誰在等你（key 不含 main，升主工程師後還認得），
+    那種 idle 逾 10 分鐘也算睡著。挑座位前先套用，睡著的人
+    才不會在挑座位時被當閒置清掉。"""
+    people = [dict(s) for s in people]
+    for s in people:
+        wkey = (name, s.get("account", ""), s.get("host", ""))
+        age = s.get("last_active_sec") or 0
+        if s.get("status") == "waiting":
+            _was_waiting.add(wkey)
+            if age > 600:
+                s["status"] = "sleeping"
+        elif s.get("status") == "idle" and age > 600 \
+                and wkey in _was_waiting:
+            s["status"] = "sleeping"
+        elif s.get("status") == "working":
+            _was_waiting.discard(wkey)
+    return people
+
+
 def select_seats(people):
     """挑出這一排要坐的人。一定有一個主工程師：
-    - 非主工程師閒置逾 10 分鐘就離開座位
+    - 非主工程師閒置（idle）逾 10 分鐘就離開座位；等你逾 10 分鐘
+      是睡著了，人留座位上，不清掉
     - 多 session 時第一個閒置逾 10 分鐘就移出，第二個升主工程師
     - 只剩一個人時他就是主工程師，閒置再久也留著顯示待命/翹班"""
     people = [dict(s) for s in people]
@@ -107,7 +130,8 @@ def select_seats(people):
         return [{"label": "閒置", "status": "idle", "main": True,
                  "last_active_sec": 0}]
     people = [people[0]] + [s for s in people[1:]
-                            if not _idle_too_long(s)]
+                            if not (s.get("status") == "idle"
+                                    and _idle_too_long(s))]
     while len(people) > 1 and _idle_too_long(people[0]):
         people = people[1:]
     for i, s in enumerate(people):
@@ -198,8 +222,8 @@ def render_office(state, tick=0, main="claude_code",
     # 5x3：三家各一排，每排 4 個座位 + 最後一格 +x（該家第 5 人起計數）
     grid = [None] * 15
     for row, name in enumerate(order[:3]):
-        people = select_seats(_seats_for(providers.get(name,
-                                                       {"name": name})))
+        people = select_seats(_apply_sleeping(
+            name, _seats_for(providers.get(name, {"name": name}))))
         for i, s in enumerate(people[:4]):
             grid[row * 5 + i] = (name, s)
         if len(people) > 4:
@@ -222,16 +246,6 @@ def render_office(state, tick=0, main="claude_code",
         color = COLORS.get(name, (200, 200, 200))
         status = s.get("status", "idle")
         label, _ = _split_label(s)
-        # 舊 collector 相容：等你的人被改成 idle 且逾 10 分鐘 = 睡著了
-        wkey = (name, s.get("account", ""), s.get("host", ""),
-                bool(s.get("main")))
-        if status == "waiting":
-            _was_waiting.add(wkey)
-        elif status == "idle" and wkey in _was_waiting and \
-                (s.get("last_active_sec") or 0) > 600:
-            status = "sleeping"
-        elif status == "working":
-            _was_waiting.discard(wkey)
         if s.get("main"):
             if label == "下班了":
                 note_active(name)
