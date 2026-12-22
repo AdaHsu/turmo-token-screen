@@ -62,6 +62,15 @@ uv run python client\demo.py          # 生產線假資料示範，真送畫面
 
 ## 設定
 
+三個設定檔，各管一端：
+
+| 設定檔 | 路徑 | 誰讀 | 內容 | 何時改 |
+|---|---|---|---|---|
+| `.turmo-collector.env` | VM 家目錄 `~/.turmo-collector.env` | collector（systemd `EnvironmentFile`） | 一行 `RELAY_TOKEN=...`，驗證連進來的人 | 不用手改，`install-systemd.sh` 從 `~/.turmo-token` 自動寫；換 token 時才動 |
+| `.turmo-report.ini` | 每台有 agent 的主機家目錄 `~/.turmo-report.ini`（Windows `%USERPROFILE%\.turmo-report.ini`） | 該主機的 `report.py`（hooks 回報端）；VM 上 collector 也讀它拿本機三家帳號名 | `[collector]` url／token（VM 本機留空走本機）、`[claude]`／`[codex]`／`[antigravity]` 各自的 `account`；`host` 留空取主機名稱 | 新增主機、換帳號時；範本 `hooks/report.example.ini` |
+| `config.ini`（或 `turmo-client.ini`） | 插螢幕的 PC，exe／程式旁邊 | 螢幕 client | `[vm]` collector url＋Access／relay token、`[display]` 模式／三排順序／方向 | 換連線方式或顯示偏好時；範本 `client/config.example.ini` |
+
+
 `config.ini`（不要進版控）範本見 `client/config.example.ini`：
 
 - `[vm]`：`url`（外部走 Tunnel `https://<your-tunnel-host>/agents`，內網直連 `http://<vm-ip>:8765/state`）、Cloudflare Access service token 的 id/secret、relay token（收集端 `uv run python collector/gen_token.py` 產生）。
