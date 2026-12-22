@@ -9,6 +9,11 @@ if [ -f "$HOME/.turmo/report.py" ]; then
   cp hooks/report.py "$HOME/.turmo/report.py"
   echo "hooks report.py 已更新（~/.turmo/report.py）"
 fi
+if [ ! -f "$HOME/.turmo-report.ini" ]; then
+  cp hooks/.turmo-report.example.ini "$HOME/.turmo-report.ini"
+  chmod 600 "$HOME/.turmo-report.ini"
+  echo "已建立 ~/.turmo-report.ini（範本複製），記得填三家 account"
+fi
 if ! grep -qsE '^[[:space:]]*account(_[a-z_]+)?[[:space:]]*=[[:space:]]*[^[:space:]]' \
      "$HOME/.turmo-report.ini"; then
   echo "提醒：~/.turmo-report.ini 還沒填 account，VM 工程師標示會顯示位置代號而不是 @帳號"

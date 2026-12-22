@@ -12,6 +12,11 @@ SRC = Path(__file__).resolve().parent / "report.py"
 HOOK = Path.home() / ".turmo" / "report.py"
 HOOK.parent.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(SRC, HOOK)
+# 回報設定不存在就從範本複製一份，存在不覆蓋
+INI = Path.home() / ".turmo-report.ini"
+if not INI.exists():
+    shutil.copyfile(SRC.parent / ".turmo-report.example.ini", INI)
+    print(f"已建立 {INI}（範本複製），記得填 url/token 與三家 account")
 EVENTS = {
     "claude_code": (Path.home() / ".claude" / "settings.json",
                     ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop",
@@ -51,5 +56,5 @@ for provider, (path, events) in EVENTS.items():
     path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2),
                     encoding="utf-8")
     print(f"{provider}: {path} 新增 {added} 個 hook")
-print("完成。agent 新 session 起生效。跨主機回報先寫 ~/.turmo-report.ini"
-      "（範例 hooks/.turmo-report.example.ini）；Codex hooks 要在 Settings > Hooks 批准。")
+print("完成。agent 新 session 起生效。跨主機回報設定在 ~/.turmo-report.ini；"
+      "Codex hooks 要在 Settings > Hooks 批准。")
