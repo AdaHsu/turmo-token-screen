@@ -20,6 +20,7 @@ COLORS = {"claude_code": (230, 159, 0), "codex": (86, 180, 233),
           "antigravity": (240, 228, 66)}
 AWAY = ["翹班中", "上廁所", "請假了", "發呆中", "買咖啡"]
 PRESENT = {"待命中", "發呆中"}
+DESK = (160, 60, 70)  # 辦公桌一直都在：有人沒人同一張桌子，不淡化
 _idle_labels = {}
 
 
@@ -50,11 +51,16 @@ def _person(d, cx, base, color, r=8, state="working", tick=0):
               fill=(235, 238, 242))
     d.polygon([(cx - 2, base - 13), (cx + 2, base - 13), (cx, base - 3)],
               fill=(200, 40, 50))
-    d.line([cx - 30, base, cx + 30, base], fill=(160, 60, 70), width=4)
+    _desk(d, cx, base)
+
+
+def _desk(d, cx, base):
+    d.line([cx - 30, base, cx + 30, base], fill=DESK, width=4)
 
 
 def _empty_desk(d, cx, base):
-    d.line([cx - 20, base, cx + 20, base], fill=(90, 60, 65), width=4)
+    # 人不在，桌子還在：跟有人時同一張桌子，不縮短、不淡化
+    _desk(d, cx, base)
 
 
 def _seats_for(p):
