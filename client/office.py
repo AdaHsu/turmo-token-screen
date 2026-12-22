@@ -19,16 +19,19 @@ W, H = 480, 320
 COLORS = {"claude_code": (230, 159, 0), "codex": (86, 180, 233),
           "antigravity": (240, 228, 66)}
 AWAY = ["翹班中", "上廁所", "請假了", "發呆中", "買咖啡"]
+# 大包（main provider）的主工程師永遠在場，閒置只抽在場標籤
+MAIN_IDLE = ["發呆中", "放空中", "摸魚中", "想事情"]
 PRESENT = {"待命中", "發呆中"}
 DESK = (160, 60, 70)  # 辦公桌一直都在：有人沒人同一張桌子，不淡化
 _idle_labels = {}
 
 
-def idle_label(name, idle_sec):
+def idle_label(name, idle_sec, main_provider=False):
     if idle_sec < 300:
         return "待命中"
     if name not in _idle_labels:
-        _idle_labels[name] = random.choice(AWAY)
+        _idle_labels[name] = random.choice(
+            MAIN_IDLE if main_provider else AWAY)
     return _idle_labels[name]
 
 
@@ -218,8 +221,9 @@ def render_office(state, tick=0, main="claude_code",
                 label = "等你!"
                 _person(d, cx, base, color, state="waiting", tick=tick + i)
             else:
-                label = idle_label(name, s.get("last_active_sec") or 0)
-                if label in PRESENT:
+                label = idle_label(name, s.get("last_active_sec") or 0,
+                                   main_provider=(name == main))
+                if name == main or label in PRESENT:
                     _person(d, cx, base, color, state="idle", tick=tick + i)
                 else:
                     _empty_desk(d, cx, base)
