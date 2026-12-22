@@ -127,3 +127,13 @@ def test_quota_line_file_scan_main_uses_vm_quota():
     ])
     seat = {"label": "改 code", "main": True}
     assert office.quota_line(seat, provider) == "@個人 82%"
+
+
+def test_quota_line_file_scan_main_uses_local_quota():
+    provider = _provider([
+        {"host": "Agent", "account": "公司", "tag": "A",
+         "local": True, "pct": 45},
+        {"host": "office-pc", "account": "個人", "tag": "O", "pct": 82},
+    ])
+    seat = {"label": "改 code", "main": True}
+    assert office.quota_line(seat, provider) == "@公司 45%"

@@ -12,23 +12,33 @@ import urllib.request
 from pathlib import Path
 
 
+# 三家在 ini 裡各一個 section：[claude] [codex] [antigravity]
+SECTIONS = {"claude_code": "claude", "codex": "codex",
+            "antigravity": "antigravity"}
+
+
 def _cfg(provider=None):
     """跨主機回報設定 ~/.turmo-report.ini：
-    [collector] url / host / relay_token / cf_access_client_id /
-    cf_access_client_secret。沒設定檔 = 本機 collector（VM 現況）。
-    帳號分家設：account_<provider>（account_claude_code /
-    account_codex / account_antigravity）優先，沒設才用 account
-    當三家共同預設——同一台上三家可能是不同帳號。"""
+    [collector] url / relay_token / cf_access_client_id /
+    cf_access_client_secret，host 可留空（程式取主機名稱）。
+    帳號分家設在 [claude] / [codex] / [antigravity] 各自的
+    account——同一台上三家可能是不同帳號。舊寫法
+    [collector] account_<provider> / account 共同預設仍可讀。
+    沒設定檔 = 本機 collector（VM 現況）。"""
     c = configparser.ConfigParser()
     c.read(Path.home() / ".turmo-report.ini", encoding="utf-8-sig")
     g = lambda k, d="": c.get("collector", k, fallback=d).strip()
-    return {"url": g("url", "http://127.0.0.1:8765/hook"),
-            "host": g("host", socket.gethostname()),
+    account = ""
+    if provider:
+        account = c.get(SECTIONS.get(provider, provider), "account",
+                        fallback="").strip() \
+            or g(f"account_{provider}")
+    return {"url": g("url") or "http://127.0.0.1:8765/hook",
+            "host": g("host") or socket.gethostname(),
             "relay_token": g("relay_token"),
             "cf_id": g("cf_access_client_id"),
             "cf_secret": g("cf_access_client_secret"),
-            "account": (g(f"account_{provider}") if provider else "")
-                       or g("account"),
+            "account": account or g("account"),
             "tag": g("tag")}
 
 

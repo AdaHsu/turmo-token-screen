@@ -93,3 +93,13 @@ def test_vm_account_per_provider(tmp_path, monkeypatch):
     assert app._vm_account("claude_code") == "公司"
     assert app._vm_account("codex") == "個人"
     assert app._vm_account() == "個人"
+
+
+def test_vm_account_per_provider_section(tmp_path, monkeypatch):
+    (tmp_path / ".turmo-report.ini").write_text(
+        "[claude]\naccount = 公司\n[codex]\naccount = 個人\n",
+        encoding="utf-8")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert app._vm_account("claude_code") == "公司"
+    assert app._vm_account("codex") == "個人"
+    assert app._vm_account("antigravity") == ""

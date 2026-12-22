@@ -128,7 +128,8 @@ def quota_line(seat, provider):
                       if q.get("host") == seat["host"]), None)
     if match is None and seat.get("main") and not account \
             and not seat.get("host"):
-        match = next((q for q in quotas if q.get("host") == "vm"),
+        match = next((q for q in quotas
+                      if q.get("local") or q.get("host") == "vm"),
                      quotas[0] if quotas else None)
         if match is None and provider.get("quota_pct") is not None:
             match = {"pct": provider["quota_pct"]}

@@ -12,7 +12,7 @@ fi
 if ! grep -qsE '^[[:space:]]*account(_[a-z_]+)?[[:space:]]*=[[:space:]]*[^[:space:]]' \
      "$HOME/.turmo-report.ini"; then
   echo "提醒：~/.turmo-report.ini 還沒填 account，VM 工程師標示會顯示位置代號而不是 @帳號"
-  echo "  VM 本機格式：[collector] 底下 host = vm，帳號分家設 account_claude_code / account_codex / account_antigravity（範例 hooks/report.example.ini）"
+  echo "  VM 本機格式：[claude] [codex] [antigravity] 三個 section 各填 account，host 不用設（範例 hooks/report.example.ini）"
 fi
 uv sync
 sudo systemctl restart turmo-collector

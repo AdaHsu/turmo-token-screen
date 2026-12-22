@@ -6,6 +6,7 @@
 狀態每次即時掃本地檔案。
 """
 import os
+import socket
 import sys
 import time
 from pathlib import Path
@@ -27,19 +28,32 @@ def _check(token: str | None):
         raise HTTPException(401, "bad relay token")
 
 
+# 三家在 ini 裡各一個 section：[claude] [codex] [antigravity]
+SECTIONS = {"claude_code": "claude", "codex": "codex",
+            "antigravity": "antigravity"}
+
+
+def _local_host():
+    """collector 這台的主機名稱：host 沒設就用程式取，不寫死 vm。"""
+    return socket.gethostname()
+
+
 def _vm_account(provider=None):
     """VM 自己那份額度的帳號名：讀 ~/.turmo-report.ini，
-    account_<provider> 優先，沒設才用 account 共同預設。"""
+    [claude]/[codex]/[antigravity] 各自的 account 優先，
+    舊寫法 account_<provider>、account 共同預設仍可讀。"""
     try:
         import configparser
         from pathlib import Path
         c = configparser.ConfigParser()
         c.read(Path.home() / ".turmo-report.ini", encoding="utf-8-sig")
         if provider:
-            acct = c.get("collector", f"account_{provider}",
-                         fallback="").strip()
-            if acct:
-                return acct
+            for section, key in ((SECTIONS.get(provider, provider),
+                                  "account"),
+                                 ("collector", f"account_{provider}")):
+                acct = c.get(section, key, fallback="").strip()
+                if acct:
+                    return acct
         return c.get("collector", "account", fallback="").strip()
     except Exception:
         return ""
@@ -87,11 +101,14 @@ def state(x_relay_token: str | None = Header(default=None)):
                 st = {**st, "status": "idle", "task": "閒置",
                       "last_active_sec": int(age)}
         seats = _seats(p["name"], st)
-        if seats and not seats[0].get("account") \
-                and not seats[0].get("host"):
-            # 檔案掃描的主工程師就是 VM 自己那個帳號
-            seats[0]["account"] = _vm_account(p["name"])
-        quotas = [{"host": "vm", "account": _vm_account(p["name"]), "tag": "V",
+        if seats and not seats[0].get("host"):
+            # 檔案掃描的主工程師就是 collector 這台自己
+            seats[0]["host"] = _local_host()
+            if not seats[0].get("account"):
+                seats[0]["account"] = _vm_account(p["name"])
+        quotas = [{"host": _local_host(),
+                   "account": _vm_account(p["name"]),
+                   "tag": _local_host()[:1].upper(), "local": True,
                    "windows": wins,
                    "pct": min(pcts) if pcts else None}]
         for q in _quotas.get(p["name"], {}).values():

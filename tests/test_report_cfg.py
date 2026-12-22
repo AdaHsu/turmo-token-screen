@@ -32,3 +32,22 @@ def test_account_all_per_provider_no_default(tmp_path, monkeypatch):
     assert report._cfg("claude_code")["account"] == "公司"
     assert report._cfg("codex")["account"] == "個人"
     assert report._cfg("antigravity")["account"] == "學校"
+
+
+def test_account_per_provider_section(tmp_path, monkeypatch):
+    _write_ini(tmp_path, monkeypatch,
+               "[collector]\naccount = 預設\n"
+               "[claude]\naccount = 公司\n"
+               "[codex]\naccount = 個人\n"
+               "[antigravity]\naccount = 學校\n")
+    assert report._cfg("claude_code")["account"] == "公司"
+    assert report._cfg("codex")["account"] == "個人"
+    assert report._cfg("antigravity")["account"] == "學校"
+
+
+def test_host_defaults_to_hostname(tmp_path, monkeypatch):
+    import socket
+    _write_ini(tmp_path, monkeypatch, "[collector]\nhost =\n")
+    assert report._cfg("codex")["host"] == socket.gethostname()
+    _write_ini(tmp_path, monkeypatch, "[codex]\naccount = 個人\n")
+    assert report._cfg("codex")["host"] == socket.gethostname()
