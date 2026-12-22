@@ -31,16 +31,23 @@ Claude Code / Codex / Antigravity 三家 agent 正在做什麼——工作、等
 
 套件一律用 [uv](https://docs.astral.sh/uv/) 管理。
 
-收集端（VM，Linux）：
+兩件事分開，各有 Linux／Windows 版本：
+
+| | Linux | Windows | 做什麼 |
+|---|---|---|---|
+| init | `bash init.sh` | `init.cmd` | hooks 回報初始化：註冊三家 hooks、複製 report.py 到 `~/.turmo/`、`.turmo-report.ini` 不存在時從範本建立。重複跑安全，report.py 更新也重跑它 |
+| update | `bash update.sh` | `update.cmd` | collector 更新：解壓新包覆蓋後同步套件並重啟 collector（Windows 是同步後自己重開 `server.cmd`） |
+
+收集端（VM，Linux）第一次：
 
 ```bash
 uv sync
 uv run python vm_check.py          # 驗證三家登入與狀態偵測形狀（輸出已脫敏）
 bash collector/install-systemd.sh  # collector 裝成 systemd 服務
-bash init.sh                       # 三家 hooks 合併進各自設定（重複跑安全）
+bash init.sh                       # 這台的 agent 也要被收集：裝 hooks 回報
 ```
 
-之後更新：解壓覆蓋後 `bash update.sh`（hooks 設定不用重跑，update.sh 會連 `~/.turmo/report.py` 複本一起更新；VM 工程師標示要顯示 `@帳號`，家目錄 `.turmo-report.ini` 帳號分家填在 `[claude]`／`[codex]`／`[antigravity]` 三個 section 的 `account`（`[collector] account` 是三家共同預設；`host` 不用設，程式取主機名稱））。collector 也可以跑在 Windows 上（`server.cmd`），前提是三家 agent 登入在那台。
+之後填 `~/.turmo-report.ini` 三家 section 的 `account`（`host` 不用設，程式取主機名稱；VM 本機 url/token 留空）。collector 也可以跑在 Windows 上（`server.cmd`），前提是三家 agent 登入在那台，更新跑 `update.cmd`。
 
 顯示端（插螢幕的 PC）：
 
@@ -51,7 +58,7 @@ uv run python client\live.py
 
 或跑 `package.cmd` 用 uvx + PyInstaller 打成單檔 `dist\turmo-client.exe`（免裝 Python），設定檔放 exe 旁邊（`turmo-client.ini` 或 `config.ini`）。
 
-跨主機回報（其他主機也有 agent 在跑）：中央 collector 不變，每台主機只裝 hooks 回報狀態，座位標籤帶 `@帳號 剩餘%`，同一家跨主機 session 坐同一排。該主機家目錄放 `.turmo-report.ini`（範例 `hooks/.turmo-report.example.ini`；區網直連 VM 填內網 url + relay token，辦公室走 Tunnel 填 `/agents/hook` + Access service token），再跑 `init.cmd`（Windows）或 `python3 hooks/init_hooks.py`（Linux）。額度由各主機 report.py 順便收集（被 hook 叫到且距上次逾 5 分鐘時，背景讀本機憑證打 usage 端點、只送百分比，token 不離開本機；憑證過期就跳過，等 agent 自己刷新）；其他主機沒有檔案掃描兜底，Codex hooks 要在該主機 Settings > Hooks 批准。
+跨主機回報（其他主機也有 agent 在跑）：中央 collector 不變，每台主機只裝 hooks 回報狀態，座位標籤帶 `@帳號 剩餘%`，同一家跨主機 session 坐同一排。跑 `init.cmd`（Windows）或 `bash init.sh`（Linux），它會建立 `~/.turmo-report.ini`（不存在時從範本 `hooks/.turmo-report.example.ini` 複製），再填 url/token/三家帳號（區網直連 VM 填內網 url + relay token，辦公室走 Tunnel 填 `/agents/hook` + Access service token）。額度由各主機 report.py 順便收集（被 hook 叫到且距上次逾 5 分鐘時，背景讀本機憑證打 usage 端點、只送百分比，token 不離開本機；憑證過期就跳過，等 agent 自己刷新）；其他主機沒有檔案掃描兜底，Codex hooks 要在該主機 Settings > Hooks 批准。
 
 只想先看螢幕會不會亮（免收集端）：
 
