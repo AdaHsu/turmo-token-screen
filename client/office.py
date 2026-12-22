@@ -44,9 +44,14 @@ def _person(d, cx, base, color, r=8, state="working", tick=0):
     top = base - 14 - 2 * r + bob
     d.ellipse([cx - r, top, cx + r, top + 2 * r], outline=color, width=2)
     ey = top + r
-    if state in ("idle", "waiting"):
+    if state == "idle":
+        # 摸魚閉目養神
         d.line([cx - 6, ey, cx - 2, ey], fill=(230, 237, 243), width=2)
         d.line([cx + 2, ey, cx + 6, ey], fill=(230, 237, 243), width=2)
+    elif state == "waiting":
+        # 等你的人瞪著你看：眼睛睜大
+        d.ellipse([cx - 6, ey - 3, cx - 1, ey + 2], fill=(230, 237, 243))
+        d.ellipse([cx + 1, ey - 3, cx + 6, ey + 2], fill=(230, 237, 243))
     else:
         d.ellipse([cx - 5, ey - 2, cx - 2, ey + 1], fill=(230, 237, 243))
         d.ellipse([cx + 2, ey - 2, cx + 5, ey + 1], fill=(230, 237, 243))
