@@ -28,35 +28,24 @@ def _check(token: str | None):
         raise HTTPException(401, "bad relay token")
 
 
-# 三家在 ini 裡各一個 section：[claude] [codex] [antigravity]
-SECTIONS = {"claude_code": "claude", "codex": "codex",
-            "antigravity": "antigravity"}
-
-
 def _local_host():
-    """collector 這台的主機名稱：host 沒設就用程式取，不寫死 vm。"""
+    """collector 這台的主機名稱：程式自己取，不寫死 vm。"""
     return socket.gethostname()
 
 
-def _vm_account(provider=None):
-    """VM 自己那份額度的帳號名：讀 ~/.turmo-report.ini，
-    [claude]/[codex]/[antigravity] 各自的 account 優先，
-    舊寫法 account_<provider>、account 共同預設仍可讀。"""
-    try:
-        import configparser
-        from pathlib import Path
-        c = configparser.ConfigParser()
-        c.read(Path.home() / ".turmo-report.ini", encoding="utf-8-sig")
-        if provider:
-            for section, key in ((SECTIONS.get(provider, provider),
-                                  "account"),
-                                 ("collector", f"account_{provider}")):
-                acct = c.get(section, key, fallback="").strip()
-                if acct:
-                    return acct
-        return c.get("collector", "account", fallback="").strip()
-    except Exception:
+def _local_account(provider):
+    """VM 本機那份額度的帳號名：從 report.py 的回報學，不讀它的
+    設定檔——.turmo-report.ini 是 hooks 回報端的設定，collector
+    只管收集彙總。還沒收到本機回報前回空字串（顯示位置代號）。"""
+    local = _local_host()
+    candidates = [ss for ss in _hook_sessions.get(provider, {}).values()
+                  if ss.get("account")
+                  and ss.get("host") in ("", local)]
+    candidates += [q for q in _quotas.get(provider, {}).values()
+                   if q.get("account") and q.get("host") in ("", local)]
+    if not candidates:
         return ""
+    return max(candidates, key=lambda x: x.get("at", 0))["account"]
 
 
 def _quota():
@@ -105,9 +94,9 @@ def state(x_relay_token: str | None = Header(default=None)):
             # 檔案掃描的主工程師就是 collector 這台自己
             seats[0]["host"] = _local_host()
             if not seats[0].get("account"):
-                seats[0]["account"] = _vm_account(p["name"])
+                seats[0]["account"] = _local_account(p["name"])
         quotas = [{"host": _local_host(),
-                   "account": _vm_account(p["name"]),
+                   "account": _local_account(p["name"]),
                    "tag": _local_host()[:1].upper(), "local": True,
                    "windows": wins,
                    "pct": min(pcts) if pcts else None}]
@@ -247,6 +236,8 @@ async def hook(req: Request):
                               "host": host, "account": account,
                               "tag": (data.get("tag") or "")[:4],
                               "at": now, "first_seen": now})
+        ss.update(host=host, account=account,
+                  tag=(data.get("tag") or "")[:4])
         _apply_event(ss, provider, event, tool, target)
         ss["at"] = now
     if event == "Stop" and provider:

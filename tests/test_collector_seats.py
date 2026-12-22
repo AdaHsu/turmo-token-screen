@@ -85,21 +85,15 @@ def test_seat_carries_account_for_quota_label():
     assert seats[0]["host"] == "office"
 
 
-def test_vm_account_per_provider(tmp_path, monkeypatch):
-    (tmp_path / ".turmo-report.ini").write_text(
-        "[collector]\nhost = vm\naccount = 個人\n"
-        "account_claude_code = 公司\n", encoding="utf-8")
-    monkeypatch.setenv("HOME", str(tmp_path))
-    assert app._vm_account("claude_code") == "公司"
-    assert app._vm_account("codex") == "個人"
-    assert app._vm_account() == "個人"
-
-
-def test_vm_account_per_provider_section(tmp_path, monkeypatch):
-    (tmp_path / ".turmo-report.ini").write_text(
-        "[claude]\naccount = 公司\n[codex]\naccount = 個人\n",
-        encoding="utf-8")
-    monkeypatch.setenv("HOME", str(tmp_path))
-    assert app._vm_account("claude_code") == "公司"
-    assert app._vm_account("codex") == "個人"
-    assert app._vm_account("antigravity") == ""
+def test_local_account_learned_from_reports():
+    # collector 不讀 report ini：帳號名從 report.py 回報學
+    app._hook_sessions.clear(); app._quotas.clear()
+    assert app._local_account("claude_code") == ""
+    local = app._local_host()
+    app._hook_sessions["claude_code"] = {
+        "s1": {"host": local, "account": "公司", "at": 100}}
+    app._quotas["claude_code"] = {
+        "office/個人": {"host": "office", "account": "個人", "at": 200}}
+    # 別的主機的帳號不能冒充本機
+    assert app._local_account("claude_code") == "公司"
+    app._hook_sessions.clear(); app._quotas.clear()
