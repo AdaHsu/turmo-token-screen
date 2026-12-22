@@ -90,7 +90,7 @@ uv run python client\demo.py          # 生產線假資料示範，真送畫面
 - 辦公室 PC 只存 tunnel/relay token，拿不到任何 AI 帳號憑證；AI 登入只留在收集端。
 - 三層驗證：Tunnel 是傳輸，Access service token 是身分門（policy 必須是 Service Auth，不是 Allow），relay token 是 collector 自己的第二道驗證。
 - hooks 只送事件類型與工具名，不送 prompt 內容。
-- 額度來自各家未公開端點（Antigravity 用官方 `agy usage --json`），只讀收集端既有登入、輪詢 ≥5 分鐘；端點可能隨版本失效，單家失敗只灰掉那一區。
+- 額度來自各家未公開端點（Antigravity 用官方 `agy usage --json`），只讀收集端既有登入、輪詢 ≥5 分鐘；端點可能隨版本失效，單家失敗只灰掉那一區（collector 在 systemd 下 PATH 不含 `~/.local/bin`，程式會自己去那裡找 `agy`；抓不到的原因會帶在 `/state` 的 `quotas[].error`，不再靜默變空）。
 
 ## 狀態
 

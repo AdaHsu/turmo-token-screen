@@ -8,6 +8,7 @@ Codex: chatgpt 登入，~/.codex/auth.json tokens.access_token + account_id
   -> GET chatgpt.com/backend-api/wham/usage（未公開，唯讀）
 """
 import json
+import shutil
 import subprocess
 import urllib.request
 from pathlib import Path
@@ -37,10 +38,26 @@ def parse_antigravity(data: dict) -> Provider:
                     error=None if pools else "no groups in agy usage output")
 
 
+def agy_cmd() -> str:
+    """agy 的實際路徑。collector 在 systemd 下跑時 PATH 只有系統目錄，
+    不含 ~/.local/bin（agy 和 uv 都裝在那），直接叫 "agy" 會找不到、
+    額度靜默變空——Claude/Codex 走檔案+API 不受影響，只有 Agy 中招。
+    PATH 找不到就退回 ~/.local/bin/agy。"""
+    found = shutil.which("agy")
+    if found:
+        return found
+    local = Path.home() / ".local" / "bin" / "agy"
+    return str(local) if local.exists() else "agy"
+
+
 def fetch_antigravity() -> Provider:
     try:
-        out = subprocess.run(["agy", "usage", "--json"],
+        out = subprocess.run([agy_cmd(), "usage", "--json"],
                              capture_output=True, text=True, timeout=60)
+        if not out.stdout.strip():
+            raise RuntimeError(
+                f"agy usage 無輸出（exit {out.returncode}）："
+                f"{out.stderr.strip()[:200]}")
         return parse_antigravity(json.loads(out.stdout))
     except Exception as e:
         return Provider("antigravity", "error", error=str(e))

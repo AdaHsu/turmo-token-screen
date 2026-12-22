@@ -4,6 +4,7 @@
 用法（設定檔裡）：report.py claude_code|codex|antigravity"""
 import configparser
 import json
+import shutil
 import socket
 import subprocess
 import sys
@@ -99,7 +100,10 @@ def fetch_quota(provider):
                             "remaining_pct": 100 - w["used_percent"]})
         return out or None
     if provider == "antigravity":
-        out = subprocess.run(["agy", "usage", "--json"], capture_output=True,
+        # hook 的 PATH 不一定含 ~/.local/bin（agy 裝在那），找不到就退回該路徑
+        agy = shutil.which("agy") or str(
+            Path.home() / ".local" / "bin" / "agy")
+        out = subprocess.run([agy, "usage", "--json"], capture_output=True,
                              text=True, timeout=60)
         data = json.loads(out.stdout)
         wins = []

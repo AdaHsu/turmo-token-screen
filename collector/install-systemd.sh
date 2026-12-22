@@ -53,6 +53,7 @@ Type=simple
 User=$USER
 WorkingDirectory=$COLLECTOR_DIR
 EnvironmentFile=$ENV_FILE
+Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=$UV run --no-sync uvicorn app:app --host 0.0.0.0 --port 8765
 Restart=on-failure
 RestartSec=5

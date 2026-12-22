@@ -102,7 +102,9 @@ def state(x_relay_token: str | None = Header(default=None)):
                    "account": _local_account(p["name"]),
                    "tag": _local_host()[:1].upper(), "local": True,
                    "windows": wins,
-                   "pct": min(pcts) if pcts else None}]
+                   "pct": min(pcts) if pcts else None,
+                   # 抓不到時把原因帶出來，不要靜默變空（查 @Pro 沒% 查半天）
+                   "error": p.get("error")}]
         for q in _quotas.get(p["name"], {}).values():
             if time.time() - q["at"] < 1800:  # 30 分鐘沒回報視為過期
                 quotas.append(q)

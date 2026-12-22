@@ -38,11 +38,12 @@ def test_sessions_ordered_by_first_seen_with_own_age():
     assert not seats[1]["main"] and seats[1]["last_active_sec"] == 0
 
 
-def test_waiting_over_10min_becomes_idle():
+def test_waiting_over_10min_becomes_sleeping():
+    # 等你滿 10 分鐘在座位上睡著（U U），不是轉閒置空位
     app._hook_sessions["codex"] = {
         "s1": _session("waiting", "等你確認", 1000, 900)}
     seats = app._seats("codex", {"subs": []}, now=1601)
-    assert seats[0]["status"] == "idle"
+    assert seats[0]["status"] == "sleeping"
 
 
 def test_working_never_expires():
