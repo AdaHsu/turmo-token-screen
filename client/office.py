@@ -31,7 +31,7 @@ def note_active(name):
     _idle_labels.pop(name, None)
 
 
-def _person(d, cx, base, color, r=11, state="working", tick=0):
+def _person(d, cx, base, color, r=8, state="working", tick=0):
     bob = 1 if state == "working" and tick % 2 else 0
     top = base - 14 - 2 * r + bob
     d.ellipse([cx - r, top, cx + r, top + 2 * r], outline=color, width=2)
