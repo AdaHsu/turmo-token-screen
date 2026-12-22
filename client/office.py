@@ -100,20 +100,25 @@ def render_office(state, tick=0, main="claude_code",
     d.rounded_rectangle([8, 8, W - 8, H - 8], 10, fill=(30, 36, 52),
                         outline=(90, 110, 140), width=2)
     d.text((20, 14), "Agent 辦公室", font=_font(16), fill=(230, 237, 243))
-    x = 150
+    # 圖例：色點 + 家名 + @帳號 剩餘%；太長自動換第二行
     SHORT = {"claude_code": "Claude", "codex": "Codex",
              "antigravity": "Agy"}
+    x, y = 150, 15
     for name in order[:3]:
-        d.ellipse([x, 18, x + 12, 30], outline=COLORS.get(name), width=3)
         label = SHORT.get(name, NAMES.get(name, name))
         qs = [q for q in providers.get(name, {}).get("quotas", [])
               if q.get("pct") is not None]
         if qs:
             label += " " + " ".join(
-                f"{q.get('account') or '@' + (q.get('tag') or '?')}"
+                f"@{q.get('account') or q.get('tag') or '?'} "
                 f"{q['pct']:.0f}%" for q in qs)
-        d.text((x + 16, 15), label, font=_font(11), fill=(220, 228, 238))
-        x += 18 + d.textlength(label, font=_font(11)) + 8
+        w = 18 + d.textlength(label, font=_font(11)) + 8
+        if x + w > W - 14 and x > 150:
+            x, y = 20, 38
+        d.ellipse([x, y + 3, x + 12, y + 15], outline=COLORS.get(name),
+                  width=3)
+        d.text((x + 16, y), label, font=_font(11), fill=(220, 228, 238))
+        x += w
     fetched = state.get("fetched_at") or ""
     if fetched:
         try:
