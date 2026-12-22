@@ -43,6 +43,9 @@ def _local_account(provider):
                   and ss.get("host") in ("", local)]
     candidates += [q for q in _quotas.get(provider, {}).values()
                    if q.get("account") and q.get("host") in ("", local)]
+    rep = _reported_accounts.get(provider)
+    if rep and rep.get("account") and rep.get("host") in ("", local):
+        candidates.append(rep)
     if not candidates:
         return ""
     return max(candidates, key=lambda x: x.get("at", 0))["account"]
@@ -118,6 +121,7 @@ def state(x_relay_token: str | None = Header(default=None)):
 _hook_state = {}  # provider -> {status, task, subs, at}（彙總，生產線用）
 _hook_sessions = {}  # provider -> {session_id: {status, task, at, first_seen}}
 _quotas = {}  # provider -> {host/account: {host, account, windows, at}}
+_reported_accounts = {}  # provider -> {host, account, at}（init 招呼/任一回報）
 
 
 def _seats(name, st, now=None):
@@ -220,6 +224,9 @@ async def hook(req: Request):
     # first_seen 決定座位先後與主工程師是誰
     host = (data.get("host") or "")[:16]
     account = (data.get("account") or "")[:16]
+    if provider and account:
+        _reported_accounts[provider] = {"host": host,
+                                        "account": account, "at": now}
     if event == "Quota" and provider and data.get("quota"):
         wins = data["quota"]
         pcts = [w["remaining_pct"] for w in wins

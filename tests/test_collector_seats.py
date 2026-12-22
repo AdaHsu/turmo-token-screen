@@ -97,3 +97,12 @@ def test_local_account_learned_from_reports():
     # 別的主機的帳號不能冒充本機
     assert app._local_account("claude_code") == "公司"
     app._hook_sessions.clear(); app._quotas.clear()
+
+
+def test_local_account_from_init_hello():
+    app._hook_sessions.clear(); app._quotas.clear()
+    app._reported_accounts.clear()
+    app._reported_accounts["codex"] = {
+        "host": app._local_host(), "account": "Plus", "at": 100}
+    assert app._local_account("codex") == "Plus"
+    app._reported_accounts.clear()
