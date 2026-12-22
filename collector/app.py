@@ -215,6 +215,14 @@ async def hook(req: Request):
                              data.get("tool", ""))
     target = data.get("target", "")
     now = time.time()
+    host = (data.get("host") or "")[:16]
+    account = (data.get("account") or "")[:16]
+    if provider and account:
+        _reported_accounts[provider] = {"host": host,
+                                        "account": account, "at": now}
+    if event == "Hello":
+        # init 招呼：只學帳號名，不動任何狀態（不然閒置的人會被叫醒）
+        return {"ok": True}
     # 彙總狀態（生產線與 provider 狀態用）：最後一個事件說了算
     st = _hook_state.setdefault(provider, {"status": "idle", "task": "閒置",
                                            "subs": 0, "at": 0})
@@ -222,11 +230,6 @@ async def hook(req: Request):
     st["at"] = now
     # 每個 session 各記各的（辦公室座位用）：互不覆蓋，
     # first_seen 決定座位先後與主工程師是誰
-    host = (data.get("host") or "")[:16]
-    account = (data.get("account") or "")[:16]
-    if provider and account:
-        _reported_accounts[provider] = {"host": host,
-                                        "account": account, "at": now}
     if event == "Quota" and provider and data.get("quota"):
         wins = data["quota"]
         pcts = [w["remaining_pct"] for w in wins

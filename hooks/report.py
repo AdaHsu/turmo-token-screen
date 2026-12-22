@@ -115,6 +115,24 @@ def fetch_quota(provider):
     return None
 
 
+def hello_main(provider):
+    """init 專用：主動回報帳號名，並確認真的送達 collector。
+    hook 本身失敗要靜默不擋 agent，但 init 時送不到必須講出來，
+    不然畫面只剩位置代號（@A），查半天不知道回報被吞掉。"""
+    cfg = _cfg(provider)
+    acct = f"@{cfg['account']}" if cfg["account"] else "帳號未填（畫面會顯示位置代號）"
+    try:
+        _post(cfg, {"provider": provider, "event": "Hello",
+                    "host": cfg["host"], "account": cfg["account"],
+                    "tag": cfg["tag"]})
+    except Exception as e:
+        print(f"{provider}: 回報送不到 {cfg['url']}（{e}）——"
+              f"檢查 ~/.turmo-report.ini 的 url/token，collector 有沒有跑")
+        return 1
+    print(f"{provider}: 回報送達 {cfg['url']}，{acct}")
+    return 0
+
+
 def quota_main(provider):
     """背景子程序：收集自己這家額度並回報。不印任何東西。"""
     try:
@@ -195,5 +213,7 @@ def main():
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "--quota":
         quota_main(sys.argv[2])
+    elif len(sys.argv) > 2 and sys.argv[1] == "--hello":
+        sys.exit(hello_main(sys.argv[2]))
     else:
         main()

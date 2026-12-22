@@ -35,7 +35,7 @@ Claude Code / Codex / Antigravity 三家 agent 正在做什麼——工作、等
 
 | | Linux | Windows | 做什麼 |
 |---|---|---|---|
-| init | `bash init.sh` | `init.cmd` | hooks 回報初始化：註冊三家 hooks、複製 report.py 到 `~/.turmo/`、`.turmo-report.ini` 不存在時從範本建立。重複跑安全，report.py 更新也重跑它 |
+| init | `bash init.sh` | `init.cmd` | hooks 回報初始化：註冊三家 hooks、複製 report.py 到 `~/.turmo/`、`.turmo-report.ini` 不存在時從範本建立。重複跑安全，report.py 更新也重跑它；最後會打招呼回報三家帳號並印出送達與否，送不到就檢查 ini 的 url/token |
 | update | `bash update.sh` | `update.cmd` | collector 更新：解壓新包覆蓋後同步套件並重啟 collector（Windows 是同步後自己重開 `server.cmd`） |
 
 收集端（VM，Linux）第一次：

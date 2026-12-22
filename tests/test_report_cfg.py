@@ -58,3 +58,24 @@ def test_url_base_gets_hook_appended(tmp_path, monkeypatch):
     (tmp_path / ".turmo-report.ini").write_text(
         "[collector]\nurl = https://example.net/agents\n")
     assert report._cfg("codex")["url"] == "https://example.net/agents/hook"
+
+
+def test_hello_reports_delivery(tmp_path, monkeypatch, capsys):
+    _write_ini(tmp_path, monkeypatch, "[claude]\naccount = 公司\n")
+    sent = {}
+    monkeypatch.setattr(report, "_post",
+                        lambda cfg, obj: sent.update(obj))
+    assert report.hello_main("claude_code") == 0
+    assert sent["event"] == "Hello" and sent["account"] == "公司"
+    assert "送達" in capsys.readouterr().out
+
+
+def test_hello_reports_failure(tmp_path, monkeypatch, capsys):
+    _write_ini(tmp_path, monkeypatch, "[claude]\naccount = 公司\n")
+
+    def boom(cfg, obj):
+        raise OSError("HTTP Error 401: Unauthorized")
+    monkeypatch.setattr(report, "_post", boom)
+    assert report.hello_main("claude_code") == 1
+    out = capsys.readouterr().out
+    assert "送不到" in out and "401" in out
