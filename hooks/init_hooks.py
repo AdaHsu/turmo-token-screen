@@ -3,10 +3,15 @@
 重複跑安全。Windows: uv run python hooks\\init_hooks.py
 Linux: python3 hooks/init_hooks.py"""
 import json
+import shutil
 import sys
 from pathlib import Path
 
-HOOK = Path(__file__).resolve().parent / "report.py"
+# report.py 複製到 ~/.turmo/，hook 註冊那份；解壓資料夾之後可刪
+SRC = Path(__file__).resolve().parent / "report.py"
+HOOK = Path.home() / ".turmo" / "report.py"
+HOOK.parent.mkdir(parents=True, exist_ok=True)
+shutil.copyfile(SRC, HOOK)
 EVENTS = {
     "claude_code": (Path.home() / ".claude" / "settings.json",
                     ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop",
