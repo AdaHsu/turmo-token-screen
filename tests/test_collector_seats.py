@@ -132,7 +132,44 @@ def test_permission_request_and_interrupt_wait_for_user():
 def test_post_compact_returns_to_working():
     st = {"status": "working", "task": "壓縮上下文"}
     app._apply_event(st, "codex", "PostCompact", "", "")
-    assert st == {"status": "working", "task": "處理中"}
+    assert st == {"status": "working", "task": "推論中"}
+
+
+def test_antigravity_status_uses_only_start_and_pre_events():
+    st = {"status": "idle", "task": "閒置", "subs": 0}
+    app._apply_event(st, "antigravity", "SessionStart", "", "")
+    assert st["task"] == "準備中"
+    app._apply_event(st, "antigravity", "PreInvocation", "", "")
+    assert st["task"] == "推論中"
+    app._apply_event(st, "antigravity", "PreToolUse", "read_file", "")
+    assert st["task"] == "讀檔案"
+    for event in ("PostToolUse", "PostInvocation"):
+        app._apply_event(st, "antigravity", event, "run_command", "")
+        assert st["task"] == "讀檔案"
+    app._apply_event(st, "antigravity", "PreInvocation", "", "")
+    assert st["task"] == "推論中"
+    app._apply_event(st, "antigravity", "Stop", "", "")
+    assert st["status"] == "waiting"
+    assert st["task"] == "等你確認"
+
+
+def test_antigravity_tool_names_are_explained_or_generic():
+    cases = {
+        "run_command": "執行指令",
+        "list_dir": "看目錄",
+        "find_by_name": "找檔案",
+        "grep_search": "搜尋",
+        "write_to_file": "寫檔案",
+        "replace_file_content": "改 code",
+        "search_web": "查資料",
+        "read_url_content": "讀網頁",
+        "invoke_subagent": "派 sub",
+        "browser_click": "操作瀏覽器",
+        "some_new_mcp_tool": "使用工具中",
+        "": "使用工具中",
+    }
+    for tool, label in cases.items():
+        assert app._tool_label("antigravity", tool) == label
 
 
 def test_session_end_removes_only_that_session_seat():

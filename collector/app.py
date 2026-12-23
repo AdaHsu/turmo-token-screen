@@ -161,32 +161,62 @@ def _seats(name, st, now=None):
     return seats
 TOOL_LABELS = {
     "Bash": "執行指令", "run_command": "執行指令", "shell": "執行指令",
+    "exec_command": "執行指令",
     "Edit": "改 code", "edit_file": "改 code", "MultiEdit": "改 code",
+    "replace_file_content": "改 code",
+    "multi_replace_file_content": "改 code", "apply_patch": "改 code",
     "Write": "寫檔案", "write_file": "寫檔案",
+    "write_to_file": "寫檔案", "create_file": "寫檔案",
     "Read": "讀檔案", "read_file": "讀檔案", "view_file": "讀檔案",
+    "list_dir": "看目錄", "list_directory": "看目錄",
+    "find_by_name": "找檔案", "find_file": "找檔案",
+    "search_directory": "找檔案",
     "Grep": "搜尋", "Glob": "搜尋", "search": "搜尋",
+    "grep_search": "搜尋",
     "Task": "派 sub", "Agent": "派 sub",
+    "invoke_subagent": "派 sub", "start_subagent": "派 sub",
     "WebSearch": "查資料", "WebFetch": "查資料", "browser": "查資料",
+    "search_web": "查資料", "read_url_content": "讀網頁",
     "TodoWrite": "排工作", "NotebookEdit": "改筆記",
-    "apply_patch": "改 code", "exec_command": "執行指令",
     "update_plan": "排工作", "ask_question": "問你問題",
+    "manage_task": "管理任務", "schedule": "排程中",
+    "generate_image": "生圖中", "finish": "收尾中",
 }
+
+
+def _tool_label(provider, tool):
+    """PreToolUse 的工具標籤：認得的翻成人話；Antigravity 認不得的
+    一律「使用工具中」，不把陌生工具名直接丟上螢幕。其他兩家維持
+    原本顯示工具名，方便看出新工具。"""
+    if not isinstance(tool, str):
+        tool = ""
+    if tool in TOOL_LABELS:
+        return TOOL_LABELS[tool]
+    if tool.startswith("browser_"):
+        return "操作瀏覽器"
+    if provider == "antigravity":
+        return "使用工具中"
+    return tool[:10] if tool else "使用工具中"
 
 
 def _apply_event(st, provider, event, tool, target):
     """把一個 hook 事件套到某個 session（或彙總）狀態上。"""
     NAMES = {"claude_code": "Claude", "codex": "Codex",
              "antigravity": "Antigravity"}
-    if event in ("UserPromptSubmit", "PreInvocation", "SessionStart"):
-        st.update(status="working", task="處理中")
-    elif event in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
+    # 狀態只看開始事件：SessionStart/Stop 與 Pre*。Post* 不改狀態，
+    # 標籤停在最近一個 Pre*，直到下一輪推論或 Stop 才換。
+    # 唯一例外是 PostCompact：壓縮完要從「壓縮上下文」回到推論。
+    if event == "SessionStart":
+        st.update(status="working", task="準備中")
+    elif event in ("UserPromptSubmit", "PreInvocation"):
+        st.update(status="working", task="推論中")
+    elif event == "PreToolUse":
         if target:
             st["handoff_to"] = target
             st.update(status="working",
                       task=f"交付給 {NAMES.get(target, target)}")
         else:
-            st.update(status="working",
-                      task=TOOL_LABELS.get(tool, tool[:10] if tool else "工作中"))
+            st.update(status="working", task=_tool_label(provider, tool))
     elif event == "SubagentStart":
         st["subs"] = st.get("subs", 0) + 1
     elif event == "SubagentStop":
@@ -194,7 +224,7 @@ def _apply_event(st, provider, event, tool, target):
     elif event == "PreCompact":
         st.update(status="working", task="壓縮上下文")
     elif event == "PostCompact":
-        st.update(status="working", task="處理中")
+        st.update(status="working", task="推論中")
     elif event in ("PermissionRequest", "Interrupt"):
         st.pop("handoff_to", None)
         st.update(status="waiting", task="等你確認")
@@ -299,6 +329,10 @@ async def hook(req: Request):
         return {"ok": True}
     if event == "SessionEnd" and provider:
         _end_session(provider, host, data.get("session", ""), now)
+        return {"ok": True}
+    if isinstance(event, str) and event.startswith("Post") \
+            and event != "PostCompact":
+        # Post* 只供 hook log 除錯，不刷新狀態或計時；畫面看 Pre* 就好
         return {"ok": True}
     # 彙總狀態（生產線與 provider 狀態用）：最後一個事件說了算
     st = _hook_state.setdefault(provider, {"status": "idle", "task": "閒置",
