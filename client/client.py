@@ -2,6 +2,8 @@
 
   uv run python client/client.py            # 抓 VM /state，送畫面到螢幕，持續更新
   uv run python client/client.py --preview  # 只存 client-preview.png
+執行中在 console 輸入 snapshot + Enter：把目前畫面存成 PNG
+（正向圖，不用拍照）；snapshot <路徑> 可指定存檔路徑。
 
 設定讀同目錄 config.ini：
   [vm]
@@ -13,9 +15,12 @@
 import argparse
 print("turmo-client 啟動中...", flush=True)
 import configparser
+from datetime import datetime
 import json
 import os
+import queue
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -88,6 +93,83 @@ def error_frame(msg, office=False):
     return img
 
 
+def render_frame(state, tick, cfg, office):
+    """畫目前這一幀的正向圖（snapshot 存這張，不存旋轉後的送螢幕版）。"""
+    if office:
+        from office import render_office
+        return render_office(
+            state, tick, main=cfg.get("office_main", "claude_code"),
+            subs_order=cfg.get("office_subs", ("codex", "antigravity")))
+    return render_production(state, tick)
+
+
+def display_frame(frame, cfg, office):
+    """正向圖轉成 USB 螢幕實際收到的方向。"""
+    if office:
+        return frame.rotate(90 if cfg.get("flipped") else -90, expand=True)
+    if cfg.get("flipped"):
+        return frame.rotate(180)
+    return frame
+
+
+def _snapshot_target(raw_path=""):
+    name = f"turmo-snapshot-{datetime.now():%Y%m%d-%H%M%S}.png"
+    raw = (raw_path or "").strip().strip('"').strip("'")
+    if not raw:
+        path = Path.cwd() / name
+    else:
+        expanded = os.path.expandvars(raw)
+        is_dir = expanded.endswith(("/", "\\"))
+        path = Path(expanded).expanduser()
+        if not path.is_absolute():
+            path = Path.cwd() / path
+        if is_dir or path.is_dir():
+            path = path / name
+    if path.exists():
+        stem, suffix = path.stem, path.suffix or ".png"
+        for i in range(2, 1000):
+            cand = path.with_name(f"{stem}-{i}{suffix}")
+            if not cand.exists():
+                return cand
+    return path
+
+
+def save_snapshot(frame, raw_path=""):
+    path = _snapshot_target(raw_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    frame.save(path)
+    return path
+
+
+def _stdin_commands(commands):
+    try:
+        for line in sys.stdin:
+            commands.put(line.strip())
+    except Exception:
+        pass
+
+
+def handle_snapshot_commands(commands, frame):
+    while True:
+        try:
+            line = commands.get_nowait()
+        except queue.Empty:
+            return
+        if not line:
+            continue
+        parts = line.split(maxsplit=1)
+        if parts[0].lower() not in ("snapshot", "s"):
+            print(f"不認識的指令：{line}（截圖請輸入 snapshot）", flush=True)
+        elif frame is None:
+            print("snapshot：還沒有畫面可截", flush=True)
+        else:
+            try:
+                path = save_snapshot(frame, parts[1] if len(parts) > 1 else "")
+                print(f"snapshot 已存：{path}", flush=True)
+            except Exception as e:
+                print(f"snapshot 失敗：{e}", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview", action="store_true")
@@ -113,19 +195,21 @@ def main():
         if state is None:
             return
         out = Path(__file__).parent / "client-preview.png"
-        if args.office:
-            from office import render_office
-            render_office(state, 0, main=cfg.get("office_main", "claude_code"), subs_order=cfg.get("office_subs", ("codex", "antigravity"))).save(out)
-        else:
-            render_production(state, 0).save(out)
+        render_frame(state, 0, cfg, args.office).save(out)
         print("saved", out, flush=True)
         return
     from screen import Screen
     scr = Screen()
-    print("送畫面中，Ctrl+C 結束", flush=True)
+    commands = queue.Queue()
+    threading.Thread(target=_stdin_commands, args=(commands,),
+                     daemon=True).start()
+    print("送畫面中，輸入 snapshot + Enter 截目前畫面，Ctrl+C 結束",
+          flush=True)
     tick, last_fetch = 0, 0.0
+    latest_frame = None
     try:
         while True:
+            handle_snapshot_commands(commands, latest_frame)
             if time.time() - last_fetch >= FETCH_SEC:
                 try:
                     state = fetch(cfg)
@@ -135,23 +219,14 @@ def main():
                     print("抓狀態失敗：", e, flush=True)
                 last_fetch = time.time()
             if state is None:
-                frame = error_frame(last_error, office=args.office)
-                if args.office:
-                    frame = frame.rotate(90 if cfg.get("flipped") else -90,
-                                         expand=True)
-                elif cfg.get("flipped"):
-                    frame = frame.rotate(180)
-                scr.show(frame)
+                latest_frame = error_frame(last_error, office=args.office)
+                scr.show(display_frame(latest_frame, cfg, args.office))
+                handle_snapshot_commands(commands, latest_frame)
                 time.sleep(1)
                 continue
-            if args.office:
-                from office import render_office
-                frame = render_office(state, tick, main=cfg.get("office_main", "claude_code"), subs_order=cfg.get("office_subs", ("codex", "antigravity"))).rotate(90 if cfg.get("flipped") else -90, expand=True)
-            else:
-                frame = render_production(state, tick)
-                if cfg.get("flipped"):
-                    frame = frame.rotate(180)
-            scr.show(frame)
+            latest_frame = render_frame(state, tick, cfg, args.office)
+            scr.show(display_frame(latest_frame, cfg, args.office))
+            handle_snapshot_commands(commands, latest_frame)
             tick += 1
             time.sleep(0.22)
     except KeyboardInterrupt:
@@ -163,14 +238,8 @@ def main():
                    "providers": [{**p, "status": "idle", "task": "下班了",
                                   "subs": [], "seats": [], "last_active_sec": 99999}
                                  for p in state["providers"]]}
-            if args.office:
-                from office import render_office
-                frame = render_office(off, tick, main=cfg.get("office_main", "claude_code"), subs_order=cfg.get("office_subs", ("codex", "antigravity"))).rotate(90 if cfg.get("flipped") else -90, expand=True)
-            else:
-                frame = render_production(off, tick)
-                if cfg.get("flipped"):
-                    frame = frame.rotate(180)
-            scr.show(frame)
+            frame = render_frame(off, tick, cfg, args.office)
+            scr.show(display_frame(frame, cfg, args.office))
         except Exception:
             pass
         print("全員下班，結束", flush=True)

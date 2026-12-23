@@ -58,6 +58,8 @@ uv run python client\client.py
 
 或跑 `package.cmd` 用 uvx + PyInstaller 打成單檔 `dist\turmo-client.exe`（免裝 Python），設定檔放 exe 旁邊（`turmo-client.ini` 或 `config.ini`）。
 
+client 執行中，在它的 console 輸入 `snapshot` + Enter，就把目前這一幀存成正向 PNG（不用拍照，也不會拍歪）：預設存到啟動時的工作目錄，檔名 `turmo-snapshot-YYYYMMDD-HHMMSS.png`，console 會印出完整路徑；`snapshot <路徑>` 可指定檔案或目錄。存的是 client 剛畫好的正向圖（辦公室 480×320、生產線 320×480），不是旋轉後送 USB 螢幕的那版；連不上 collector 的錯誤畫面也能截。
+
 跨主機回報（其他主機也有 agent 在跑）：中央 collector 不變，每台主機只裝 hooks 回報狀態，座位標籤帶 `@帳號 剩餘%`，同一家跨主機 session 坐同一排。跑 `init.cmd`（Windows）或 `bash init.sh`（Linux），它會建立 `~/.turmo-report.ini`（不存在時從範本 `hooks/.turmo-report.example.ini` 複製），再填 url/token/三家帳號（區網直連 VM 填內網 url + relay token，辦公室走 Tunnel 填 `/agents/hook` + Access service token）。額度由各主機 report.py 順便收集（被 hook 叫到且距上次逾 5 分鐘時，背景讀本機憑證打 usage 端點、只送百分比，token 不離開本機；憑證過期不自己刷新，等 agent 自己刷新；抓不到額度會把原因回報給 collector，帶在 `/state` 的 `quotas[].error`，不靜默變空）；其他主機沒有檔案掃描兜底，Codex hooks 要在該主機 Settings > Hooks 批准。想除錯某家 hook 到底收到什麼，可在 `.turmo-report.ini` 該家 section 加 `keep_hook_content = yes` 並用同 section 的 `hook_content_path` 指定存檔路徑（預設 `no`，舊 ini 沒寫也是關；路徑留空用 `~/.turmo/hook-logs/<claude_code|codex|antigravity>.jsonl`，相對路徑以家目錄為基準，可用 `~`／環境變數，填目錄會自動在裡面用 `<provider>.jsonl`）：原始內容只留在該主機指定檔案，不送 collector；每家滿 10 MiB 輪替保留一份舊檔，改回 `no` 只停止新增、不刪舊 log。重跑 init 時每家也會印出「hook 內容保留：開（路徑）/關」，開啟時還會當場檢查存檔路徑寫不寫得進去，寫不進去直接印原因。ini 格式寫錯（少 `=`、section 重複等）時 hook 只放行、不回報、不擋 agent（Antigravity fail-closed 也照樣放行），解析失敗原因在 init hello 印出，先修 ini 再重跑 init。
 
 只想先看螢幕會不會亮（免收集端）：
