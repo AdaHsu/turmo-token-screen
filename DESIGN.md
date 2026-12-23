@@ -59,9 +59,12 @@ cloudflared 不改寫路徑，所以 collector 同時認 /state、/agents、/age
    可用 `~`／環境變數，填目錄自動用 `<provider>.jsonl`）：yes 時
    把該家 hook 收到的原始內容留在該主機指定檔案供除錯，
    不送 collector；每家滿 10 MiB 輪替保留一份舊檔，
-   關閉只停止新增、不刪舊 log。回傳格式各家不同：Antigravity PreToolUse 是
-   fail-closed 必須印 `{"decision":"allow"}`，Claude Code/Codex 印 `{}`
-   （Claude 的 decision 只接受 approve|block）。
+   關閉只停止新增、不刪舊 log；init hello 會當場檢查開啟者的
+   存檔路徑寫不寫得進去。ini 解析失敗（少 `=`、section 重複等）
+   時 hook 只放行、不回報，原因由 init hello 印出。回傳格式各家不同：
+   Antigravity PreToolUse 是 fail-closed 必須印 `{"decision":"allow"}`，
+   Claude Code/Codex 印 `{}`（Claude 的 decision 只接受 approve|block）；
+   hook 本體出任何錯都照樣印放行，不擋 agent。
 2. **檔案掃描兜底**：Claude/Codex 的 session JSONL 尾端事件類型 + 工具名
    （不讀內容；sub 標籤讀 Task 描述截斷）；Antigravity 本地幾乎無狀態檔，
    只能看程序在不在。hook 有事件就以 hook 為準；waiting 滿 10 分鐘沒回應轉 sleeping（在座位上睡著 U U，不是空位；

@@ -59,7 +59,13 @@ def _cfg(provider=None):
     # interpolation=None：路徑可寫 %USERPROFILE% 這類環境變數，
     # token 裡有 % 也不會被 ini 插值弄壞
     c = configparser.ConfigParser(interpolation=None)
-    c.read(Path.home() / ".turmo-report.ini", encoding="utf-8-sig")
+    config_error = ""
+    try:
+        c.read(Path.home() / ".turmo-report.ini", encoding="utf-8-sig")
+    except Exception as e:
+        # ini 寫錯不能讓 hook crash（Antigravity fail-closed 會被擋）。
+        # 先記下原因：hook 本體只放行、不回報；init hello 再印出來。
+        config_error = str(e).replace("\n", "；")
     g = lambda k, d="": c.get("collector", k, fallback=d).strip()
     account = ""
     keep_hook_content = False
@@ -85,7 +91,28 @@ def _cfg(provider=None):
             "account": account or g("account"),
             "tag": g("tag"),
             "keep_hook_content": keep_hook_content,
-            "hook_content_path": hook_content_path}
+            "hook_content_path": hook_content_path,
+            "config_error": config_error}
+
+
+def _prepare_hook_log(path):
+    """確保 log 目錄存在且檔案真的能 append；失敗直接 raise。
+
+    init hello 用它當場檢查 hook_content_path 寫不寫得進去，
+    不要等 hook 觸發時才靜默失敗、什麼都沒留下來。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    default_dir = Path.home() / ".turmo" / "hook-logs"
+    if os.name != "nt" and path.parent == default_dir:
+        path.parent.chmod(0o700)
+    with path.open("a", encoding="utf-8"):
+        pass
+    if os.name != "nt":
+        path.chmod(0o600)
+    return path
+
+
+def _check_hook_content_path(provider, raw_path=""):
+    return _prepare_hook_log(_hook_content_path(provider, raw_path))
 
 
 def _keep_hook_content(provider, content, raw_path=""):
@@ -98,11 +125,7 @@ def _keep_hook_content(provider, content, raw_path=""):
     if provider not in SECTIONS:
         return
     try:
-        path = _hook_content_path(provider, raw_path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        default_dir = Path.home() / ".turmo" / "hook-logs"
-        if os.name != "nt" and path.parent == default_dir:
-            path.parent.chmod(0o700)
+        path = _check_hook_content_path(provider, raw_path)
         line = json.dumps({
             "received_at": datetime.now().astimezone().isoformat(
                 timespec="seconds"),
@@ -203,6 +226,17 @@ def hello_main(provider):
     hook 本身失敗要靜默不擋 agent，但 init 時送不到必須講出來，
     不然畫面只剩位置代號（@A），查半天不知道回報被吞掉。"""
     cfg = _cfg(provider)
+    if cfg["config_error"]:
+        print(f"{provider}: ~/.turmo-report.ini 解析失敗"
+              f"（{cfg['config_error']}）——先修 ini 格式；"
+              f"hook 只放行、不回報")
+        return 1
+    log_error = None
+    if cfg["keep_hook_content"]:
+        try:
+            _check_hook_content_path(provider, cfg["hook_content_path"])
+        except Exception as e:
+            log_error = e
     acct = f"@{cfg['account']}" if cfg["account"] else "帳號未填（畫面會顯示位置代號）"
     try:
         _post(cfg, {"provider": provider, "event": "Hello",
@@ -211,11 +245,20 @@ def hello_main(provider):
     except Exception as e:
         print(f"{provider}: 回報送不到 {cfg['url']}（{e}）——"
               f"檢查 ~/.turmo-report.ini 的 url/token，collector 有沒有跑")
+        if log_error is not None:
+            print(f"{provider}: hook 內容保留開了，但存檔路徑寫不進去 "
+                  f"{cfg['hook_content_path']}（{log_error}）——"
+                  f"檢查 hook_content_path")
         return 1
     keep = (f"開（{cfg['hook_content_path']}）"
             if cfg["keep_hook_content"] else "關")
     print(f"{provider}: 回報送達 {cfg['url']}，{acct}；"
           f"hook 內容保留：{keep}")
+    if log_error is not None:
+        print(f"{provider}: hook 內容保留開了，但存檔路徑寫不進去 "
+              f"{cfg['hook_content_path']}（{log_error}）——"
+              f"檢查 hook_content_path")
+        return 1
     return 0
 
 
@@ -227,6 +270,8 @@ def quota_main(provider):
     cfg = None
     try:
         cfg = _cfg(provider)
+        if cfg["config_error"]:
+            return  # ini 壞了不要猜 collector 位址亂送；init hello 會講
         wins = fetch_quota(provider)
         if not wins:
             raise RuntimeError("額度端點回了空資料（憑證可能過期）")
@@ -265,52 +310,67 @@ def maybe_quota(provider):
         pass
 
 
-def main():
-    provider = sys.argv[1] if len(sys.argv) > 1 else "unknown"
-    raw = sys.stdin.read()
-    try:
-        parsed = json.loads(raw or "{}")
-    except json.JSONDecodeError:
-        parsed = raw
-    data = parsed if isinstance(parsed, dict) else {}
-    cfg = _cfg(provider)
-    if cfg["keep_hook_content"]:
-        _keep_hook_content(provider, parsed if raw.strip() else raw,
-                           cfg["hook_content_path"])
-    event = (data.get("hook_event_name") or data.get("hookEventName")
-             or data.get("event") or "")
-    tool = ""
-    if isinstance(data.get("tool_name"), str):
-        tool = data["tool_name"]
-    elif isinstance(data.get("toolCall"), dict):
-        tool = data["toolCall"].get("name", "")
-    # 交付偵測：Bash 指令裡呼叫別家 agent，只送對象名，不送指令內容
-    target = ""
-    cmd = ""
-    ti = data.get("tool_input") or {}
-    if isinstance(ti, dict):
-        cmd = ti.get("command", "") or ""
-    if isinstance(data.get("toolCall"), dict):
-        cmd = (data["toolCall"].get("args") or {}).get("CommandLine", "") or cmd
-    for kw, name in (("agy", "antigravity"), ("antigravity", "antigravity"),
-                     ("codex", "codex"), ("claude", "claude_code")):
-        if kw in cmd and name != provider:
-            target = name
-            break
-    try:
-        _post(cfg, {"provider": provider, "event": event, "tool": tool,
-                    "target": target, "host": cfg["host"],
-                    "account": cfg["account"], "tag": cfg["tag"],
-                    "session": data.get("session_id") or data.get("conversationId") or ""})
-    except Exception:
-        pass  # collector 沒跑也不擋 agent
-    maybe_quota(provider)
+def _allow(provider):
     # Antigravity PreToolUse fail-closed：必須印 decision allow；
     # Claude Code 的 decision 只接受 approve|block，印 {} 才是放行
     if provider == "antigravity":
         print(json.dumps({"decision": "allow"}))
     else:
         print("{}")
+
+
+def main():
+    provider = sys.argv[1] if len(sys.argv) > 1 else "unknown"
+    try:
+        raw = sys.stdin.read()
+        try:
+            parsed = json.loads(raw or "{}")
+        except json.JSONDecodeError:
+            parsed = raw
+        data = parsed if isinstance(parsed, dict) else {}
+        cfg = _cfg(provider)
+        if cfg["config_error"]:
+            return  # ini 壞了只放行、不猜設定亂送；init hello 會講原因
+        if cfg["keep_hook_content"]:
+            _keep_hook_content(provider, parsed if raw.strip() else raw,
+                               cfg["hook_content_path"])
+        event = (data.get("hook_event_name") or data.get("hookEventName")
+                 or data.get("event") or "")
+        tool = ""
+        if isinstance(data.get("tool_name"), str):
+            tool = data["tool_name"]
+        elif isinstance(data.get("toolCall"), dict):
+            tool = data["toolCall"].get("name", "")
+        # 交付偵測：Bash 指令裡呼叫別家 agent，只送對象名，不送指令內容
+        target = ""
+        cmd = ""
+        ti = data.get("tool_input") or {}
+        if isinstance(ti, dict):
+            cmd = ti.get("command", "") or ""
+        if isinstance(data.get("toolCall"), dict):
+            cmd = (data["toolCall"].get("args") or {}).get(
+                "CommandLine", "") or cmd
+        if not isinstance(cmd, str):
+            cmd = ""
+        for kw, name in (("agy", "antigravity"),
+                         ("antigravity", "antigravity"),
+                         ("codex", "codex"), ("claude", "claude_code")):
+            if kw in cmd and name != provider:
+                target = name
+                break
+        try:
+            _post(cfg, {"provider": provider, "event": event, "tool": tool,
+                        "target": target, "host": cfg["host"],
+                        "account": cfg["account"], "tag": cfg["tag"],
+                        "session": data.get("session_id")
+                        or data.get("conversationId") or ""})
+        except Exception:
+            pass  # collector 沒跑也不擋 agent
+        maybe_quota(provider)
+    except Exception:
+        pass  # hook 本體出任何錯都不能擋 agent；設定問題由 init hello 講
+    finally:
+        _allow(provider)
 
 
 if __name__ == "__main__":

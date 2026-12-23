@@ -137,6 +137,38 @@ def test_hook_content_log_rotates(tmp_path, monkeypatch):
         encoding="utf-8"))["content"]["event"] == "second"
 
 
+def test_main_malformed_ini_still_allows_antigravity(
+        tmp_path, monkeypatch, capsys):
+    # ini 少寫 = 不能讓 fail-closed 的 Antigravity 被擋住
+    _write_ini(tmp_path, monkeypatch,
+               "[antigravity]\nkeep_hook_content yes\n")
+    sent = []
+    monkeypatch.setattr(report, "_post",
+                        lambda cfg, obj: sent.append(obj))
+    monkeypatch.setattr(report, "maybe_quota",
+                        lambda provider: sent.append("quota"))
+    monkeypatch.setattr(sys, "argv", ["report.py", "antigravity"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(
+        '{"hook_event_name": "PreToolUse"}'))
+    report.main()
+    assert json.loads(capsys.readouterr().out) == {"decision": "allow"}
+    assert sent == []  # 設定壞了只放行，不猜 collector 位址亂送
+    assert report._cfg("antigravity")["config_error"]
+
+
+def test_main_unexpected_payload_shape_still_allows(
+        tmp_path, monkeypatch, capsys):
+    _write_ini(tmp_path, monkeypatch, "[antigravity]\naccount = Pro\n")
+    monkeypatch.setattr(report, "_post", lambda cfg, obj: None)
+    monkeypatch.setattr(report, "maybe_quota", lambda provider: None)
+    monkeypatch.setattr(sys, "argv", ["report.py", "antigravity"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(
+        {"hookEventName": "PreToolUse",
+         "toolCall": {"name": "Bash", "args": ["not", "a", "dict"]}})))
+    report.main()
+    assert json.loads(capsys.readouterr().out) == {"decision": "allow"}
+
+
 def test_host_defaults_to_hostname(tmp_path, monkeypatch):
     import socket
     _write_ini(tmp_path, monkeypatch, "[collector]\nhost =\n")
@@ -164,6 +196,8 @@ def test_hello_reports_delivery(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "送達" in out and "hook 內容保留：開" in out
     assert str(tmp_path / "logs" / "claude-hooks.jsonl") in out
+    # init 當場檢查路徑寫得進去，log 檔會先被建立
+    assert (tmp_path / "logs" / "claude-hooks.jsonl").exists()
 
 
 def test_hello_reports_failure(tmp_path, monkeypatch, capsys):
@@ -175,6 +209,32 @@ def test_hello_reports_failure(tmp_path, monkeypatch, capsys):
     assert report.hello_main("claude_code") == 1
     out = capsys.readouterr().out
     assert "送不到" in out and "401" in out
+
+
+def test_hello_reports_malformed_ini(tmp_path, monkeypatch, capsys):
+    _write_ini(tmp_path, monkeypatch,
+               "[claude]\naccount = 公司\n[claude]\naccount = 個人\n")
+    sent = []
+    monkeypatch.setattr(report, "_post",
+                        lambda cfg, obj: sent.append(obj))
+    assert report.hello_main("claude_code") == 1
+    out = capsys.readouterr().out
+    assert "解析失敗" in out and "只放行" in out
+    assert sent == []
+
+
+def test_hello_reports_unwritable_hook_content_path(
+        tmp_path, monkeypatch, capsys):
+    (tmp_path / "blocker").write_text("not a directory", encoding="utf-8")
+    _write_ini(tmp_path, monkeypatch,
+               "[claude]\naccount = 公司\nkeep_hook_content = yes\n"
+               "hook_content_path = blocker/claude-hooks.jsonl\n")
+    monkeypatch.setattr(report, "_post", lambda cfg, obj: None)
+    assert report.hello_main("claude_code") == 1
+    out = capsys.readouterr().out
+    assert "送達" in out
+    assert "存檔路徑寫不進去" in out
+    assert str(tmp_path / "blocker" / "claude-hooks.jsonl") in out
 
 
 def test_quota_failure_reports_error_not_silent(tmp_path, monkeypatch):
