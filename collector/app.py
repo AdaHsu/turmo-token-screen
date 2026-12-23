@@ -219,7 +219,9 @@ def _apply_event(st, provider, event, tool, target):
             st.update(status="working", task=_tool_label(provider, tool))
     elif event == "SubagentStart":
         st["subs"] = st.get("subs", 0) + 1
-    elif event == "SubagentStop":
+    elif event in ("SubagentStop", "SubagentEnd"):
+        # 有些來源把 subagent 結束叫 SubagentEnd；跟 SubagentStop
+        # 一樣把 sub 座位收掉，不改主工程師目前的狀態標籤
         st["subs"] = max(0, st.get("subs", 0) - 1)
     elif event == "PreCompact":
         st.update(status="working", task="壓縮上下文")

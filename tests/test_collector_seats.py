@@ -172,6 +172,15 @@ def test_antigravity_tool_names_are_explained_or_generic():
         assert app._tool_label("antigravity", tool) == label
 
 
+def test_subagent_end_removes_sub_seat():
+    for event in ("SubagentStop", "SubagentEnd"):
+        st = {"status": "working", "task": "推論中", "subs": 2}
+        app._apply_event(st, "claude_code", event, "", "")
+        assert st == {"status": "working", "task": "推論中", "subs": 1}
+    st = {"status": "working", "task": "推論中", "subs": 0}
+    app._apply_event(st, "claude_code", "SubagentEnd", "", "")
+    assert st["subs"] == 0
+
 def test_session_end_removes_only_that_session_seat():
     app._hook_sessions["codex"] = {
         "vm:s1": {**_session("working", "改 code", 1000, 900),

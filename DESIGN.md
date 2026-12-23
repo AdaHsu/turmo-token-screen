@@ -50,10 +50,10 @@ cloudflared 不改寫路徑，所以 collector 同時認 /state、/agents、/age
 
 1. **hooks 事件**：三家都有 lifecycle hooks（Claude Code 註冊
    SessionStart/End、UserPromptSubmit、工具前後與失敗、
-   PermissionRequest、Notification、SubagentStart/Stop、
+   PermissionRequest、Notification、SubagentStart/Stop（SubagentEnd 視為同一結束事件）、
    Pre/PostCompact、Stop；Codex 註冊完整 12 個 lifecycle 事件，
    含 SessionEnd、PermissionRequest、Pre/PostCompact、
-   SubagentStart/Stop、Interrupt；Antigravity 官方六個事件、
+   SubagentStart/Stop（SubagentEnd 同義）、Interrupt；Antigravity 官方六個事件、
    無通知事件）。SessionEnd 會把該 session 從座位移除，
    PermissionRequest／Interrupt 顯示等你確認。`init.sh` 把共用 `hooks/report.py`
    合併進三家設定，事件 POST 到 collector，只送事件類型與工具名，
