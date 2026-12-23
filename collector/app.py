@@ -250,11 +250,42 @@ def _apply_event(st, provider, event, tool, target):
             st.update(status="waiting", task="等你確認")
 
 
+def _release_handoff_waiters(provider, now):
+    """對方這一輪結束了（Stop／SessionEnd）：等它回覆的人把球拿回來。
+
+    只清 handoff_to 不夠——「等 X 回覆」是 working，working 永不
+    逾期，對方回來後自己又沒新事件的人會永遠卡在等回覆、也不
+    會睡著。球回到手上就是等你確認，睡著計時從對方結束起算。
+    對方還有別的 session 在工作就先不放；還在「交付給 X」（同步
+    等 Bash 回來）的人只清交付標記、不改等你，他接下來還會工作。
+    """
+    sessions = _hook_sessions.get(provider, {})
+    if any(ss.get("status") == "working" for ss in sessions.values()):
+        return
+
+    def release(st):
+        if st.get("handoff_to") != provider:
+            return
+        st.pop("handoff_to", None)
+        task = st.get("task") or ""
+        if task.startswith("等 ") and task.endswith("回覆"):
+            st.update(status="waiting", task="等你確認", at=now)
+
+    for name, st in _hook_state.items():
+        if name != provider:
+            release(st)
+    for name, ss_map in _hook_sessions.items():
+        if name != provider:
+            for ss in ss_map.values():
+                release(ss)
+
+
 def _end_session(provider, host, sid, now):
     """SessionEnd：把該 session 從座位移除，不要留一個假工程師。
 
     同一家還有其他 session 時，彙總狀態退回最近活動的那個；
-    沒有 session 了才轉閒置，並清掉別人等它回覆的交付狀態。
+    沒有 session 了才轉閒置。等它回覆的人一併放行（見
+    _release_handoff_waiters），不要卡在等回覆。
     """
     sessions = _hook_sessions.setdefault(provider, {})
     if sid:
@@ -272,16 +303,11 @@ def _end_session(provider, host, sid, now):
             st["handoff_to"] = latest["handoff_to"]
         else:
             st.pop("handoff_to", None)
+        _release_handoff_waiters(provider, now)
         return
     st.pop("handoff_to", None)
     st.update(status="idle", task="閒置", subs=0, at=now)
-    for other_st in _hook_state.values():
-        if other_st.get("handoff_to") == provider:
-            other_st.pop("handoff_to", None)
-    for other_sessions in _hook_sessions.values():
-        for ss in other_sessions.values():
-            if ss.get("handoff_to") == provider:
-                ss.pop("handoff_to", None)
+    _release_handoff_waiters(provider, now)
 
 
 def _apply_quota(provider, host, account, tag, data, now):
@@ -360,11 +386,5 @@ async def hook(req: Request):
         _apply_event(ss, provider, event, tool, target)
         ss["at"] = now
     if event == "Stop" and provider:
-        for other_st in _hook_state.values():
-            if other_st.get("handoff_to") == provider:
-                other_st.pop("handoff_to", None)
-        for sessions in _hook_sessions.values():
-            for ss in sessions.values():
-                if ss.get("handoff_to") == provider:
-                    ss.pop("handoff_to", None)
+        _release_handoff_waiters(provider, now)
     return {"ok": True}

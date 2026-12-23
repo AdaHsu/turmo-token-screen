@@ -213,7 +213,65 @@ def test_last_session_end_turns_provider_idle_and_clears_handoff():
     assert app._hook_sessions["codex"] == {}
     assert app._hook_state["codex"] == {
         "status": "idle", "task": "閒置", "subs": 0, "at": 1200}
+    # 球回到 Claude 手上：等你確認，不是永遠卡在「等 Codex 回覆」
+    # （working 永不逾期，只清 handoff_to 會卡死、也不會睡著）
     assert "handoff_to" not in app._hook_state["claude_code"]
+    assert app._hook_state["claude_code"]["status"] == "waiting"
+    assert app._hook_state["claude_code"]["task"] == "等你確認"
+    assert app._hook_state["claude_code"]["at"] == 1200
+
+
+def _handoff_waiter(task="等 Codex 回覆"):
+    app._hook_state["claude_code"] = {
+        "status": "working", "task": task,
+        "handoff_to": "codex", "subs": 0, "at": 1000}
+    app._hook_sessions["claude_code"] = {"vm:c1": {
+        **_session("working", task, 1000, 900),
+        "host": "vm", "handoff_to": "codex"}}
+
+
+def test_handoff_waiter_released_when_target_stops():
+    _handoff_waiter()
+    # Codex 這一輪 Stop 了：session 轉 waiting，沒人在工作
+    app._hook_sessions["codex"] = {
+        "vm:s1": {**_session("waiting", "等你確認", 1100, 900),
+                  "host": "vm"}}
+    app._release_handoff_waiters("codex", now=1200)
+    for st in (app._hook_state["claude_code"],
+               app._hook_sessions["claude_code"]["vm:c1"]):
+        assert st["status"] == "waiting"
+        assert st["task"] == "等你確認"
+        assert st["at"] == 1200  # 睡著計時從對方結束起算
+        assert "handoff_to" not in st
+
+
+def test_handoff_waiter_keeps_waiting_while_target_still_works():
+    _handoff_waiter()
+    # Codex 一個 session Stop、另一個還在工作：先不放行
+    app._hook_sessions["codex"] = {
+        "vm:s1": {**_session("waiting", "等你確認", 1100, 900),
+                  "host": "vm"},
+        "office:s2": {**_session("working", "改 code", 1150, 950),
+                      "host": "office"}}
+    app._release_handoff_waiters("codex", now=1200)
+    st = app._hook_state["claude_code"]
+    assert st["status"] == "working"
+    assert st["task"] == "等 Codex 回覆"
+    assert st["handoff_to"] == "codex"
+
+
+def test_sync_handoff_not_flipped_to_waiting_for_user():
+    # 還在「交付給 Codex」= 同步等 Bash 回來，接下來還會自己工作：
+    # 只清交付標記，不改成等你確認
+    _handoff_waiter(task="交付給 Codex")
+    app._hook_sessions["codex"] = {
+        "vm:s1": {**_session("waiting", "等你確認", 1100, 900),
+                  "host": "vm"}}
+    app._release_handoff_waiters("codex", now=1200)
+    st = app._hook_state["claude_code"]
+    assert st["status"] == "working"
+    assert st["task"] == "交付給 Codex"
+    assert "handoff_to" not in st
 
 
 def test_remote_quota_error_keeps_last_pct():
