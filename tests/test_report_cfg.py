@@ -1,4 +1,6 @@
 import importlib.util
+import io
+import json
 import sys
 from pathlib import Path
 
@@ -45,6 +47,71 @@ def test_account_per_provider_section(tmp_path, monkeypatch):
     assert report._cfg("antigravity")["account"] == "學校"
 
 
+def test_keep_hook_content_per_provider(tmp_path, monkeypatch):
+    _write_ini(tmp_path, monkeypatch,
+               "[claude]\nkeep_hook_content = yes\n"
+               "[codex]\nkeep_hook_content = no\n")
+    assert report._cfg("claude_code")["keep_hook_content"] is True
+    assert report._cfg("codex")["keep_hook_content"] is False
+    # 沒寫開關的舊 ini 預設不留內容
+    assert report._cfg("antigravity")["keep_hook_content"] is False
+
+
+def test_main_keeps_hook_content_only_when_enabled(
+        tmp_path, monkeypatch, capsys):
+    _write_ini(tmp_path, monkeypatch,
+               "[claude]\nkeep_hook_content = yes\n"
+               "[codex]\nkeep_hook_content = no\n")
+    sent = []
+    monkeypatch.setattr(report, "_post",
+                        lambda cfg, obj: sent.append(obj))
+    monkeypatch.setattr(report, "maybe_quota", lambda provider: None)
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+               "tool_input": {"command": "echo secret-ish"},
+               "session_id": "s1"}
+    monkeypatch.setattr(sys, "argv", ["report.py", "claude_code"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    report.main()
+    assert capsys.readouterr().out.strip() == "{}"
+    log = tmp_path / ".turmo" / "hook-logs" / "claude_code.jsonl"
+    record = json.loads(log.read_text(encoding="utf-8"))
+    assert record["provider"] == "claude_code"
+    assert record["content"] == payload
+    # 送 collector 的仍只有事件/工具等欄位，不含原始 tool_input
+    assert "tool_input" not in sent[-1]
+
+    monkeypatch.setattr(sys, "argv", ["report.py", "codex"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    report.main()
+    assert not (tmp_path / ".turmo" / "hook-logs" / "codex.jsonl").exists()
+
+
+def test_main_keeps_invalid_hook_content_as_raw(
+        tmp_path, monkeypatch, capsys):
+    _write_ini(tmp_path, monkeypatch,
+               "[antigravity]\nkeep_hook_content = yes\n")
+    monkeypatch.setattr(report, "_post", lambda cfg, obj: None)
+    monkeypatch.setattr(report, "maybe_quota", lambda provider: None)
+    monkeypatch.setattr(sys, "argv", ["report.py", "antigravity"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO("not json"))
+    report.main()
+    assert json.loads(capsys.readouterr().out) == {"decision": "allow"}
+    log = tmp_path / ".turmo" / "hook-logs" / "antigravity.jsonl"
+    assert json.loads(log.read_text(encoding="utf-8"))["content"] == "not json"
+
+
+def test_hook_content_log_rotates(tmp_path, monkeypatch):
+    _write_ini(tmp_path, monkeypatch, "[codex]\n")
+    monkeypatch.setattr(report, "HOOK_LOG_MAX_BYTES", 120)
+    report._keep_hook_content("codex", {"event": "first", "pad": "x" * 80})
+    report._keep_hook_content("codex", {"event": "second"})
+    log = tmp_path / ".turmo" / "hook-logs" / "codex.jsonl"
+    assert json.loads(Path(str(log) + ".1").read_text(
+        encoding="utf-8"))["content"]["event"] == "first"
+    assert json.loads(log.read_text(
+        encoding="utf-8"))["content"]["event"] == "second"
+
+
 def test_host_defaults_to_hostname(tmp_path, monkeypatch):
     import socket
     _write_ini(tmp_path, monkeypatch, "[collector]\nhost =\n")
@@ -61,13 +128,15 @@ def test_url_base_gets_hook_appended(tmp_path, monkeypatch):
 
 
 def test_hello_reports_delivery(tmp_path, monkeypatch, capsys):
-    _write_ini(tmp_path, monkeypatch, "[claude]\naccount = 公司\n")
+    _write_ini(tmp_path, monkeypatch,
+               "[claude]\naccount = 公司\nkeep_hook_content = yes\n")
     sent = {}
     monkeypatch.setattr(report, "_post",
                         lambda cfg, obj: sent.update(obj))
     assert report.hello_main("claude_code") == 0
     assert sent["event"] == "Hello" and sent["account"] == "公司"
-    assert "送達" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "送達" in out and "hook 內容保留：開" in out
 
 
 def test_hello_reports_failure(tmp_path, monkeypatch, capsys):

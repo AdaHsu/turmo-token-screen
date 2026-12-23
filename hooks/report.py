@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """三家 agent 共用 hook：讀 stdin 事件 JSON，POST 到 collector /hook。
 永遠快速回 allow、不擋事；只送事件類型與工具名，不送 prompt 內容。
+各家可在 ~/.turmo-report.ini 自己的 section 設
+keep_hook_content = yes，把 hook 收到的原始內容留在本機 log；
+預設 no，原始內容不送 collector。
 用法（設定檔裡）：report.py claude_code|codex|antigravity"""
 import configparser
+from datetime import datetime
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -16,6 +21,7 @@ from pathlib import Path
 # 三家在 ini 裡各一個 section：[claude] [codex] [antigravity]
 SECTIONS = {"claude_code": "claude", "codex": "codex",
             "antigravity": "antigravity"}
+HOOK_LOG_MAX_BYTES = 10 * 1024 * 1024
 
 
 def _cfg(provider=None):
@@ -23,17 +29,23 @@ def _cfg(provider=None):
     [collector] url / relay_token / cf_access_client_id /
     cf_access_client_secret，host 可留空（程式取主機名稱）。
     帳號分家設在 [claude] / [codex] / [antigravity] 各自的
-    account——同一台上三家可能是不同帳號。舊寫法
+    account——同一台上三家可能是不同帳號；同 section 的
+    keep_hook_content = yes/no 決定這家是否把 hook 收到的
+    原始內容留在本機（預設 no）。舊寫法
     [collector] account_<provider> / account 共同預設仍可讀。
     沒設定檔 = 本機 collector（VM 現況）。"""
     c = configparser.ConfigParser()
     c.read(Path.home() / ".turmo-report.ini", encoding="utf-8-sig")
     g = lambda k, d="": c.get("collector", k, fallback=d).strip()
     account = ""
+    keep_hook_content = False
     if provider:
-        account = c.get(SECTIONS.get(provider, provider), "account",
-                        fallback="").strip() \
+        section = SECTIONS.get(provider, provider)
+        account = c.get(section, "account", fallback="").strip() \
             or g(f"account_{provider}")
+        keep_hook_content = c.get(
+            section, "keep_hook_content", fallback="no"
+        ).strip().lower() in {"yes", "true", "on", "1"}
     url = g("url") or "http://127.0.0.1:8765/hook"
     if not url.rstrip("/").endswith("/hook"):
         url = url.rstrip("/") + "/hook"  # 填 base 網址也行，程式補路徑
@@ -43,7 +55,40 @@ def _cfg(provider=None):
             "cf_id": g("cf_access_client_id"),
             "cf_secret": g("cf_access_client_secret"),
             "account": account or g("account"),
-            "tag": g("tag")}
+            "tag": g("tag"),
+            "keep_hook_content": keep_hook_content}
+
+
+def _keep_hook_content(provider, content):
+    """把這家 hook 收到的原始內容 append 到本機 JSONL log。
+
+    只在該家 keep_hook_content = yes 時呼叫；內容不送 collector。
+    每家一個檔案，滿 10 MiB 輪替保留一份舊檔，避免除錯 log
+    無限長大。寫 log 失敗也不擋 agent。"""
+    if provider not in SECTIONS:
+        return
+    try:
+        log_dir = Path.home() / ".turmo" / "hook-logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            log_dir.chmod(0o700)
+        path = log_dir / f"{provider}.jsonl"
+        line = json.dumps({
+            "received_at": datetime.now().astimezone().isoformat(
+                timespec="seconds"),
+            "provider": provider,
+            "content": content,
+        }, ensure_ascii=False) + "\n"
+        if path.exists() and path.stat().st_size \
+                and path.stat().st_size + len(line.encode()) \
+                > HOOK_LOG_MAX_BYTES:
+            path.replace(Path(str(path) + ".1"))
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line)
+        if os.name != "nt":
+            path.chmod(0o600)
+    except Exception:
+        pass
 
 
 def _post(cfg, obj):
@@ -137,7 +182,9 @@ def hello_main(provider):
         print(f"{provider}: 回報送不到 {cfg['url']}（{e}）——"
               f"檢查 ~/.turmo-report.ini 的 url/token，collector 有沒有跑")
         return 1
-    print(f"{provider}: 回報送達 {cfg['url']}，{acct}")
+    keep = "開" if cfg["keep_hook_content"] else "關"
+    print(f"{provider}: 回報送達 {cfg['url']}，{acct}；"
+          f"hook 內容保留：{keep}")
     return 0
 
 
@@ -189,10 +236,15 @@ def maybe_quota(provider):
 
 def main():
     provider = sys.argv[1] if len(sys.argv) > 1 else "unknown"
+    raw = sys.stdin.read()
     try:
-        data = json.loads(sys.stdin.read() or "{}")
+        parsed = json.loads(raw or "{}")
     except json.JSONDecodeError:
-        data = {}
+        parsed = raw
+    data = parsed if isinstance(parsed, dict) else {}
+    cfg = _cfg(provider)
+    if cfg["keep_hook_content"]:
+        _keep_hook_content(provider, parsed if raw.strip() else raw)
     event = (data.get("hook_event_name") or data.get("hookEventName")
              or data.get("event") or "")
     tool = ""
@@ -213,7 +265,6 @@ def main():
         if kw in cmd and name != provider:
             target = name
             break
-    cfg = _cfg(provider)
     try:
         _post(cfg, {"provider": provider, "event": event, "tool": tool,
                     "target": target, "host": cfg["host"],

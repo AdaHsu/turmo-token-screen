@@ -58,7 +58,7 @@ uv run python client\client.py
 
 或跑 `package.cmd` 用 uvx + PyInstaller 打成單檔 `dist\turmo-client.exe`（免裝 Python），設定檔放 exe 旁邊（`turmo-client.ini` 或 `config.ini`）。
 
-跨主機回報（其他主機也有 agent 在跑）：中央 collector 不變，每台主機只裝 hooks 回報狀態，座位標籤帶 `@帳號 剩餘%`，同一家跨主機 session 坐同一排。跑 `init.cmd`（Windows）或 `bash init.sh`（Linux），它會建立 `~/.turmo-report.ini`（不存在時從範本 `hooks/.turmo-report.example.ini` 複製），再填 url/token/三家帳號（區網直連 VM 填內網 url + relay token，辦公室走 Tunnel 填 `/agents/hook` + Access service token）。額度由各主機 report.py 順便收集（被 hook 叫到且距上次逾 5 分鐘時，背景讀本機憑證打 usage 端點、只送百分比，token 不離開本機；憑證過期不自己刷新，等 agent 自己刷新；抓不到額度會把原因回報給 collector，帶在 `/state` 的 `quotas[].error`，不靜默變空）；其他主機沒有檔案掃描兜底，Codex hooks 要在該主機 Settings > Hooks 批准。
+跨主機回報（其他主機也有 agent 在跑）：中央 collector 不變，每台主機只裝 hooks 回報狀態，座位標籤帶 `@帳號 剩餘%`，同一家跨主機 session 坐同一排。跑 `init.cmd`（Windows）或 `bash init.sh`（Linux），它會建立 `~/.turmo-report.ini`（不存在時從範本 `hooks/.turmo-report.example.ini` 複製），再填 url/token/三家帳號（區網直連 VM 填內網 url + relay token，辦公室走 Tunnel 填 `/agents/hook` + Access service token）。額度由各主機 report.py 順便收集（被 hook 叫到且距上次逾 5 分鐘時，背景讀本機憑證打 usage 端點、只送百分比，token 不離開本機；憑證過期不自己刷新，等 agent 自己刷新；抓不到額度會把原因回報給 collector，帶在 `/state` 的 `quotas[].error`，不靜默變空）；其他主機沒有檔案掃描兜底，Codex hooks 要在該主機 Settings > Hooks 批准。想除錯某家 hook 到底收到什麼，可在 `.turmo-report.ini` 該家 section 加 `keep_hook_content = yes`（預設 `no`，舊 ini 沒寫也是關）：原始內容只留在該主機 `~/.turmo/hook-logs/<claude_code|codex|antigravity>.jsonl`，不送 collector；每家滿 10 MiB 輪替保留一份舊檔，改回 `no` 只停止新增、不刪舊 log。重跑 init 時每家也會印出「hook 內容保留：開/關」方便確認。
 
 只想先看螢幕會不會亮（免收集端）：
 
@@ -74,7 +74,7 @@ uv run python client\demo.py          # 生產線假資料示範，真送畫面
 | 設定檔 | 路徑 | 誰讀 | 內容 | 何時改 |
 |---|---|---|---|---|
 | `.turmo-collector.env` | VM 家目錄 `~/.turmo-collector.env` | collector（systemd `EnvironmentFile`） | 一行 `RELAY_TOKEN=...`，驗證連進來的人 | 不用手改，`install-systemd.sh` 從 `~/.turmo-token` 自動寫；換 token 時才動 |
-| `.turmo-report.ini` | 每台有 agent 的主機家目錄 `~/.turmo-report.ini`（Windows `%USERPROFILE%\.turmo-report.ini`） | 該主機的 `report.py`（hooks 回報端） | `[collector]` url／token（VM 本機留空走本機）、`[claude]`／`[codex]`／`[antigravity]` 各自的 `account`；`host` 留空取主機名稱 | 新增主機、換帳號時；範本 `hooks/.turmo-report.example.ini` |
+| `.turmo-report.ini` | 每台有 agent 的主機家目錄 `~/.turmo-report.ini`（Windows `%USERPROFILE%\.turmo-report.ini`） | 該主機的 `report.py`（hooks 回報端） | `[collector]` url／token（VM 本機留空走本機）、`[claude]`／`[codex]`／`[antigravity]` 各自的 `account` 與 `keep_hook_content = yes/no`（是否在本機留下該家 hook 原始內容，預設 no）；`host` 留空取主機名稱 | 新增主機、換帳號時；範本 `hooks/.turmo-report.example.ini` |
 | `config.ini`（或 `turmo-client.ini`） | 插螢幕的 PC，exe／程式旁邊 | 螢幕 client | `[vm]` collector url＋Access／relay token、`[display]` 模式／三排順序／方向 | 換連線方式或顯示偏好時；範本 `client/config.example.ini` |
 
 
@@ -89,7 +89,7 @@ uv run python client\demo.py          # 生產線假資料示範，真送畫面
 
 - 辦公室 PC 只存 tunnel/relay token，拿不到任何 AI 帳號憑證；AI 登入只留在收集端。
 - 三層驗證：Tunnel 是傳輸，Access service token 是身分門（policy 必須是 Service Auth，不是 Allow），relay token 是 collector 自己的第二道驗證。
-- hooks 只送事件類型與工具名，不送 prompt 內容。
+- hooks 只送事件類型與工具名，不送 prompt 內容。各家 `keep_hook_content = yes` 時，hook 收到的原始內容只寫該主機本機 log、不送 collector；內容可能含 prompt、工具輸入/輸出，只在除錯時開，預設關。
 - 額度來自各家未公開端點（Antigravity 用官方 `agy usage --json`），只讀收集端既有登入、輪詢 ≥5 分鐘；端點可能隨版本失效，單家失敗只灰掉那一區（collector 在 systemd 下 PATH 不含 `~/.local/bin`，程式會自己去那裡找 `agy`；抓不到的原因會帶在 `/state` 的 `quotas[].error`，不再靜默變空）。
 
 ## 狀態
