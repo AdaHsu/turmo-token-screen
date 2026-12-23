@@ -209,7 +209,7 @@ def _apply_event(st, provider, event, tool, target):
     if event == "SessionStart":
         st.update(status="working", task="準備中")
     elif event in ("UserPromptSubmit", "PreInvocation"):
-        st.update(status="working", task="推論中")
+        st.update(status="working", task="工作中")
     elif event == "PreToolUse":
         if target:
             st["handoff_to"] = target
@@ -226,7 +226,7 @@ def _apply_event(st, provider, event, tool, target):
     elif event == "PreCompact":
         st.update(status="working", task="壓縮上下文")
     elif event == "PostCompact":
-        st.update(status="working", task="推論中")
+        st.update(status="working", task="工作中")
     elif event in ("PermissionRequest", "Interrupt"):
         st.pop("handoff_to", None)
         st.update(status="waiting", task="等你確認")

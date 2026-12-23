@@ -132,7 +132,7 @@ def test_permission_request_and_interrupt_wait_for_user():
 def test_post_compact_returns_to_working():
     st = {"status": "working", "task": "壓縮上下文"}
     app._apply_event(st, "codex", "PostCompact", "", "")
-    assert st == {"status": "working", "task": "推論中"}
+    assert st == {"status": "working", "task": "工作中"}
 
 
 def test_antigravity_status_uses_only_start_and_pre_events():
@@ -140,14 +140,14 @@ def test_antigravity_status_uses_only_start_and_pre_events():
     app._apply_event(st, "antigravity", "SessionStart", "", "")
     assert st["task"] == "準備中"
     app._apply_event(st, "antigravity", "PreInvocation", "", "")
-    assert st["task"] == "推論中"
+    assert st["task"] == "工作中"
     app._apply_event(st, "antigravity", "PreToolUse", "read_file", "")
     assert st["task"] == "讀檔案"
     for event in ("PostToolUse", "PostInvocation"):
         app._apply_event(st, "antigravity", event, "run_command", "")
         assert st["task"] == "讀檔案"
     app._apply_event(st, "antigravity", "PreInvocation", "", "")
-    assert st["task"] == "推論中"
+    assert st["task"] == "工作中"
     app._apply_event(st, "antigravity", "Stop", "", "")
     assert st["status"] == "waiting"
     assert st["task"] == "等你確認"
@@ -174,10 +174,10 @@ def test_antigravity_tool_names_are_explained_or_generic():
 
 def test_subagent_end_removes_sub_seat():
     for event in ("SubagentStop", "SubagentEnd"):
-        st = {"status": "working", "task": "推論中", "subs": 2}
+        st = {"status": "working", "task": "工作中", "subs": 2}
         app._apply_event(st, "claude_code", event, "", "")
-        assert st == {"status": "working", "task": "推論中", "subs": 1}
-    st = {"status": "working", "task": "推論中", "subs": 0}
+        assert st == {"status": "working", "task": "工作中", "subs": 1}
+    st = {"status": "working", "task": "工作中", "subs": 0}
     app._apply_event(st, "claude_code", "SubagentEnd", "", "")
     assert st["subs"] == 0
 

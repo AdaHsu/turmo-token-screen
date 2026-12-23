@@ -72,10 +72,10 @@ cloudflared 不改寫路徑，所以 collector 同時認 /state、/agents、/age
    Antigravity 只有工具事件用 matcher 包 hooks，SessionStart／
    PreInvocation／PostInvocation／Stop 直接放 command 物件。
    畫面狀態只看開始事件：SessionStart=準備中、PreInvocation=
-   推論中、PreToolUse 依 toolCall.name 翻成工具標籤（認不得的
+   工作中、PreToolUse 依 toolCall.name 翻成工具標籤（認不得的
    Antigravity 工具=使用工具中）、Stop=等你確認；Post* 不改
    狀態也不刷新計時，只供 hook log 除錯（PostCompact 例外，
-   壓縮完回到推論中）。
+   壓縮完回到工作中）。
    Codex hook 未在 `/hooks` 信任（或 command 改過未重新信任）時
    靜默不跑，檔案掃描兜底仍可能顯示狀態，但不會留下 hook log。
    回傳格式各家不同：
