@@ -179,7 +179,7 @@ def _apply_event(st, provider, event, tool, target):
              "antigravity": "Antigravity"}
     if event in ("UserPromptSubmit", "PreInvocation", "SessionStart"):
         st.update(status="working", task="處理中")
-    elif event in ("PreToolUse", "PostToolUse"):
+    elif event in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
         if target:
             st["handoff_to"] = target
             st.update(status="working",
@@ -193,6 +193,14 @@ def _apply_event(st, provider, event, tool, target):
         st["subs"] = max(0, st.get("subs", 0) - 1)
     elif event == "PreCompact":
         st.update(status="working", task="壓縮上下文")
+    elif event == "PostCompact":
+        st.update(status="working", task="處理中")
+    elif event in ("PermissionRequest", "Interrupt"):
+        st.pop("handoff_to", None)
+        st.update(status="waiting", task="等你確認")
+    elif event == "SessionEnd":
+        st.pop("handoff_to", None)
+        st.update(status="idle", task="閒置", subs=0)
     elif event in ("Stop", "Notification"):
         pending = st.get("handoff_to")
         other = _hook_state.get(pending or "", {})
@@ -203,6 +211,40 @@ def _apply_event(st, provider, event, tool, target):
         else:
             st.pop("handoff_to", None)
             st.update(status="waiting", task="等你確認")
+
+
+def _end_session(provider, host, sid, now):
+    """SessionEnd：把該 session 從座位移除，不要留一個假工程師。
+
+    同一家還有其他 session 時，彙總狀態退回最近活動的那個；
+    沒有 session 了才轉閒置，並清掉別人等它回覆的交付狀態。
+    """
+    sessions = _hook_sessions.setdefault(provider, {})
+    if sid:
+        sessions.pop(f"{host}:{sid}", None)
+        sessions.pop(sid, None)  # 舊版未帶 host 的 key
+    st = _hook_state.setdefault(provider, {"status": "idle", "task": "閒置",
+                                           "subs": 0, "at": now})
+    if sessions:
+        latest = max(sessions.values(), key=lambda ss: ss.get("at", 0))
+        st.update(status=latest.get("status", "idle"),
+                  task=latest.get("task", "閒置"),
+                  subs=latest.get("subs", 0),
+                  at=latest.get("at", now))
+        if latest.get("handoff_to"):
+            st["handoff_to"] = latest["handoff_to"]
+        else:
+            st.pop("handoff_to", None)
+        return
+    st.pop("handoff_to", None)
+    st.update(status="idle", task="閒置", subs=0, at=now)
+    for other_st in _hook_state.values():
+        if other_st.get("handoff_to") == provider:
+            other_st.pop("handoff_to", None)
+    for other_sessions in _hook_sessions.values():
+        for ss in other_sessions.values():
+            if ss.get("handoff_to") == provider:
+                ss.pop("handoff_to", None)
 
 
 def _apply_quota(provider, host, account, tag, data, now):
@@ -254,6 +296,9 @@ async def hook(req: Request):
         # 每 5 分鐘被額度回報續命、永遠不睡著）
         _apply_quota(provider, host, account,
                      (data.get("tag") or "")[:4], data, now)
+        return {"ok": True}
+    if event == "SessionEnd" and provider:
+        _end_session(provider, host, data.get("session", ""), now)
         return {"ok": True}
     # 彙總狀態（生產線與 provider 狀態用）：最後一個事件說了算
     st = _hook_state.setdefault(provider, {"status": "idle", "task": "閒置",

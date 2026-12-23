@@ -48,9 +48,14 @@ cloudflared 不改寫路徑，所以 collector 同時認 /state、/agents、/age
 
 狀態（兩層，hooks 優先）：
 
-1. **hooks 事件**：三家都有 lifecycle hooks（Claude Code 最完整，含
-   SubagentStart/Stop、PreCompact、Notification；Codex 五個事件；
-   Antigravity 六個事件、無通知事件）。`init.sh` 把共用 `hooks/report.py`
+1. **hooks 事件**：三家都有 lifecycle hooks（Claude Code 註冊
+   SessionStart/End、UserPromptSubmit、工具前後與失敗、
+   PermissionRequest、Notification、SubagentStart/Stop、
+   Pre/PostCompact、Stop；Codex 註冊完整 12 個 lifecycle 事件，
+   含 SessionEnd、PermissionRequest、Pre/PostCompact、
+   SubagentStart/Stop、Interrupt；Antigravity 官方六個事件、
+   無通知事件）。SessionEnd 會把該 session 從座位移除，
+   PermissionRequest／Interrupt 顯示等你確認。`init.sh` 把共用 `hooks/report.py`
    合併進三家設定，事件 POST 到 collector，只送事件類型與工具名，
    不送 prompt 內容。各家可在 `.turmo-report.ini` 自己的 section
    設 `keep_hook_content = yes/no`（預設 no）與
@@ -61,7 +66,14 @@ cloudflared 不改寫路徑，所以 collector 同時認 /state、/agents、/age
    不送 collector；每家滿 10 MiB 輪替保留一份舊檔，
    關閉只停止新增、不刪舊 log；init hello 會當場檢查開啟者的
    存檔路徑寫不寫得進去。ini 解析失敗（少 `=`、section 重複等）
-   時 hook 只放行、不回報，原因由 init hello 印出。回傳格式各家不同：
+   時 hook 只放行、不回報，原因由 init hello 印出。init 會把三家
+   舊版指向專案資料夾 `hooks/report.py` 的 turmo 註冊遷移／去重，
+   每個事件只留一支 `~/.turmo/report.py`，保留其他人的 hook；
+   Antigravity 只有工具事件用 matcher 包 hooks，SessionStart／
+   PreInvocation／PostInvocation／Stop 直接放 command 物件。
+   Codex hook 未在 `/hooks` 信任（或 command 改過未重新信任）時
+   靜默不跑，檔案掃描兜底仍可能顯示狀態，但不會留下 hook log。
+   回傳格式各家不同：
    Antigravity PreToolUse 是 fail-closed 必須印 `{"decision":"allow"}`，
    Claude Code/Codex 印 `{}`（Claude 的 decision 只接受 approve|block）；
    hook 本體出任何錯都照樣印放行，不擋 agent。

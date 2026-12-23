@@ -119,6 +119,57 @@ def test_waiting_over_10min_sleeps_not_empty():
     app._hook_sessions.clear()
 
 
+def test_permission_request_and_interrupt_wait_for_user():
+    for event in ("PermissionRequest", "Interrupt"):
+        st = {"status": "working", "task": "執行指令",
+              "handoff_to": "antigravity"}
+        app._apply_event(st, "codex", event, "Bash", "")
+        assert st["status"] == "waiting"
+        assert st["task"] == "等你確認"
+        assert "handoff_to" not in st
+
+
+def test_post_compact_returns_to_working():
+    st = {"status": "working", "task": "壓縮上下文"}
+    app._apply_event(st, "codex", "PostCompact", "", "")
+    assert st == {"status": "working", "task": "處理中"}
+
+
+def test_session_end_removes_only_that_session_seat():
+    app._hook_sessions["codex"] = {
+        "vm:s1": {**_session("working", "改 code", 1000, 900),
+                  "host": "vm"},
+        "office:s2": {**_session("waiting", "等你確認", 1100, 950),
+                      "host": "office"},
+    }
+    app._hook_state["codex"] = {"status": "working", "task": "改 code",
+                                "subs": 0, "at": 1000}
+
+    app._end_session("codex", "vm", "s1", now=1200)
+
+    assert list(app._hook_sessions["codex"]) == ["office:s2"]
+    assert app._hook_state["codex"]["status"] == "waiting"
+    assert app._hook_state["codex"]["task"] == "等你確認"
+
+
+def test_last_session_end_turns_provider_idle_and_clears_handoff():
+    app._hook_sessions["codex"] = {
+        "vm:s1": {**_session("working", "改 code", 1000, 900),
+                  "host": "vm"}}
+    app._hook_state["codex"] = {"status": "working", "task": "改 code",
+                                "subs": 2, "at": 1000}
+    app._hook_state["claude_code"] = {
+        "status": "working", "task": "等 Codex 回覆",
+        "handoff_to": "codex", "subs": 0, "at": 1000}
+
+    app._end_session("codex", "vm", "s1", now=1200)
+
+    assert app._hook_sessions["codex"] == {}
+    assert app._hook_state["codex"] == {
+        "status": "idle", "task": "閒置", "subs": 0, "at": 1200}
+    assert "handoff_to" not in app._hook_state["claude_code"]
+
+
 def test_remote_quota_error_keeps_last_pct():
     # 跨主機額度失敗：error 存下來供 /state 查，舊百分比先留著顯示
     app._quotas.clear()
