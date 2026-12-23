@@ -2,8 +2,9 @@
 """三家 agent 共用 hook：讀 stdin 事件 JSON，POST 到 collector /hook。
 永遠快速回 allow、不擋事；只送事件類型與工具名，不送 prompt 內容。
 各家可在 ~/.turmo-report.ini 自己的 section 設
-keep_hook_content = yes，把 hook 收到的原始內容留在本機 log；
-預設 no，原始內容不送 collector。
+keep_hook_content = yes，並用 hook_content_path 指定存檔路徑，
+把 hook 收到的原始內容留在本機 log；預設 no、路徑留空用
+~/.turmo/hook-logs/<provider>.jsonl，原始內容不送 collector。
 用法（設定檔裡）：report.py claude_code|codex|antigravity"""
 import configparser
 from datetime import datetime
@@ -24,6 +25,26 @@ SECTIONS = {"claude_code": "claude", "codex": "codex",
 HOOK_LOG_MAX_BYTES = 10 * 1024 * 1024
 
 
+def _hook_content_path(provider, raw_path=""):
+    """解析該家 hook 內容存檔路徑。
+
+    留空用 ~/.turmo/hook-logs/<provider>.jsonl。設定值是檔案路徑；
+    若填的是目錄（結尾 / 或 \\，或已存在的目錄），自動在裡面用
+    <provider>.jsonl。支援 ~ 與環境變數；相對路徑以家目錄為基準，
+    不受 agent 當下工作目錄影響。"""
+    raw = (raw_path or "").strip().strip('"').strip("'")
+    if not raw:
+        return Path.home() / ".turmo" / "hook-logs" / f"{provider}.jsonl"
+    expanded = os.path.expandvars(raw)
+    is_dir = expanded.endswith(("/", "\\"))
+    path = Path(expanded).expanduser()
+    if not path.is_absolute():
+        path = Path.home() / path
+    if is_dir or path.is_dir():
+        path = path / f"{provider}.jsonl"
+    return path
+
+
 def _cfg(provider=None):
     """跨主機回報設定 ~/.turmo-report.ini：
     [collector] url / relay_token / cf_access_client_id /
@@ -31,14 +52,18 @@ def _cfg(provider=None):
     帳號分家設在 [claude] / [codex] / [antigravity] 各自的
     account——同一台上三家可能是不同帳號；同 section 的
     keep_hook_content = yes/no 決定這家是否把 hook 收到的
-    原始內容留在本機（預設 no）。舊寫法
+    原始內容留在本機（預設 no），同 section 的
+    hook_content_path 指定存檔路徑（留空用預設路徑）。舊寫法
     [collector] account_<provider> / account 共同預設仍可讀。
     沒設定檔 = 本機 collector（VM 現況）。"""
-    c = configparser.ConfigParser()
+    # interpolation=None：路徑可寫 %USERPROFILE% 這類環境變數，
+    # token 裡有 % 也不會被 ini 插值弄壞
+    c = configparser.ConfigParser(interpolation=None)
     c.read(Path.home() / ".turmo-report.ini", encoding="utf-8-sig")
     g = lambda k, d="": c.get("collector", k, fallback=d).strip()
     account = ""
     keep_hook_content = False
+    hook_content_path = ""
     if provider:
         section = SECTIONS.get(provider, provider)
         account = c.get(section, "account", fallback="").strip() \
@@ -46,6 +71,9 @@ def _cfg(provider=None):
         keep_hook_content = c.get(
             section, "keep_hook_content", fallback="no"
         ).strip().lower() in {"yes", "true", "on", "1"}
+        hook_content_path = str(_hook_content_path(
+            provider,
+            c.get(section, "hook_content_path", fallback="")))
     url = g("url") or "http://127.0.0.1:8765/hook"
     if not url.rstrip("/").endswith("/hook"):
         url = url.rstrip("/") + "/hook"  # 填 base 網址也行，程式補路徑
@@ -56,23 +84,25 @@ def _cfg(provider=None):
             "cf_secret": g("cf_access_client_secret"),
             "account": account or g("account"),
             "tag": g("tag"),
-            "keep_hook_content": keep_hook_content}
+            "keep_hook_content": keep_hook_content,
+            "hook_content_path": hook_content_path}
 
 
-def _keep_hook_content(provider, content):
+def _keep_hook_content(provider, content, raw_path=""):
     """把這家 hook 收到的原始內容 append 到本機 JSONL log。
 
-    只在該家 keep_hook_content = yes 時呼叫；內容不送 collector。
-    每家一個檔案，滿 10 MiB 輪替保留一份舊檔，避免除錯 log
+    只在該家 keep_hook_content = yes 時呼叫；存到該家
+    hook_content_path 指定的路徑（留空用預設），內容不送
+    collector。滿 10 MiB 輪替保留一份舊檔，避免除錯 log
     無限長大。寫 log 失敗也不擋 agent。"""
     if provider not in SECTIONS:
         return
     try:
-        log_dir = Path.home() / ".turmo" / "hook-logs"
-        log_dir.mkdir(parents=True, exist_ok=True)
-        if os.name != "nt":
-            log_dir.chmod(0o700)
-        path = log_dir / f"{provider}.jsonl"
+        path = _hook_content_path(provider, raw_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        default_dir = Path.home() / ".turmo" / "hook-logs"
+        if os.name != "nt" and path.parent == default_dir:
+            path.parent.chmod(0o700)
         line = json.dumps({
             "received_at": datetime.now().astimezone().isoformat(
                 timespec="seconds"),
@@ -182,7 +212,8 @@ def hello_main(provider):
         print(f"{provider}: 回報送不到 {cfg['url']}（{e}）——"
               f"檢查 ~/.turmo-report.ini 的 url/token，collector 有沒有跑")
         return 1
-    keep = "開" if cfg["keep_hook_content"] else "關"
+    keep = (f"開（{cfg['hook_content_path']}）"
+            if cfg["keep_hook_content"] else "關")
     print(f"{provider}: 回報送達 {cfg['url']}，{acct}；"
           f"hook 內容保留：{keep}")
     return 0
@@ -244,7 +275,8 @@ def main():
     data = parsed if isinstance(parsed, dict) else {}
     cfg = _cfg(provider)
     if cfg["keep_hook_content"]:
-        _keep_hook_content(provider, parsed if raw.strip() else raw)
+        _keep_hook_content(provider, parsed if raw.strip() else raw,
+                           cfg["hook_content_path"])
     event = (data.get("hook_event_name") or data.get("hookEventName")
              or data.get("event") or "")
     tool = ""

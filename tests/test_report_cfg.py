@@ -55,12 +55,35 @@ def test_keep_hook_content_per_provider(tmp_path, monkeypatch):
     assert report._cfg("codex")["keep_hook_content"] is False
     # 沒寫開關的舊 ini 預設不留內容
     assert report._cfg("antigravity")["keep_hook_content"] is False
+    # 沒寫存檔路徑就用各家預設路徑
+    assert report._cfg("claude_code")["hook_content_path"] == str(
+        tmp_path / ".turmo" / "hook-logs" / "claude_code.jsonl")
+
+
+def test_hook_content_path_per_provider(tmp_path, monkeypatch):
+    monkeypatch.setenv("TURMO_LOG_DIR", str(tmp_path / "env-logs"))
+    _write_ini(tmp_path, monkeypatch,
+               "[claude]\nkeep_hook_content = yes\n"
+               "hook_content_path = ~/logs/claude-hooks.jsonl\n"
+               "[codex]\nkeep_hook_content = yes\n"
+               "hook_content_path = logs/codex-hooks.jsonl\n"
+               "[antigravity]\nkeep_hook_content = yes\n"
+               "hook_content_path = $TURMO_LOG_DIR/\n")
+    assert report._cfg("claude_code")["hook_content_path"] == str(
+        tmp_path / "logs" / "claude-hooks.jsonl")
+    # 相對路徑以家目錄為基準，不受 agent 工作目錄影響
+    assert report._cfg("codex")["hook_content_path"] == str(
+        tmp_path / "logs" / "codex-hooks.jsonl")
+    # 填目錄就自動在裡面用 <provider>.jsonl
+    assert report._cfg("antigravity")["hook_content_path"] == str(
+        tmp_path / "env-logs" / "antigravity.jsonl")
 
 
 def test_main_keeps_hook_content_only_when_enabled(
         tmp_path, monkeypatch, capsys):
     _write_ini(tmp_path, monkeypatch,
                "[claude]\nkeep_hook_content = yes\n"
+               "hook_content_path = logs/claude-hooks.jsonl\n"
                "[codex]\nkeep_hook_content = no\n")
     sent = []
     monkeypatch.setattr(report, "_post",
@@ -73,7 +96,9 @@ def test_main_keeps_hook_content_only_when_enabled(
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
     report.main()
     assert capsys.readouterr().out.strip() == "{}"
-    log = tmp_path / ".turmo" / "hook-logs" / "claude_code.jsonl"
+    log = tmp_path / "logs" / "claude-hooks.jsonl"
+    assert not (tmp_path / ".turmo" / "hook-logs"
+                / "claude_code.jsonl").exists()
     record = json.loads(log.read_text(encoding="utf-8"))
     assert record["provider"] == "claude_code"
     assert record["content"] == payload
@@ -129,7 +154,8 @@ def test_url_base_gets_hook_appended(tmp_path, monkeypatch):
 
 def test_hello_reports_delivery(tmp_path, monkeypatch, capsys):
     _write_ini(tmp_path, monkeypatch,
-               "[claude]\naccount = 公司\nkeep_hook_content = yes\n")
+               "[claude]\naccount = 公司\nkeep_hook_content = yes\n"
+               "hook_content_path = logs/claude-hooks.jsonl\n")
     sent = {}
     monkeypatch.setattr(report, "_post",
                         lambda cfg, obj: sent.update(obj))
@@ -137,6 +163,7 @@ def test_hello_reports_delivery(tmp_path, monkeypatch, capsys):
     assert sent["event"] == "Hello" and sent["account"] == "公司"
     out = capsys.readouterr().out
     assert "送達" in out and "hook 內容保留：開" in out
+    assert str(tmp_path / "logs" / "claude-hooks.jsonl") in out
 
 
 def test_hello_reports_failure(tmp_path, monkeypatch, capsys):

@@ -53,9 +53,12 @@ cloudflared 不改寫路徑，所以 collector 同時認 /state、/agents、/age
    Antigravity 六個事件、無通知事件）。`init.sh` 把共用 `hooks/report.py`
    合併進三家設定，事件 POST 到 collector，只送事件類型與工具名，
    不送 prompt 內容。各家可在 `.turmo-report.ini` 自己的 section
-   設 `keep_hook_content = yes/no`（預設 no）：yes 時把該家 hook
-   收到的原始內容留在該主機 `~/.turmo/hook-logs/<provider>.jsonl`
-   供除錯，不送 collector；每家滿 10 MiB 輪替保留一份舊檔，
+   設 `keep_hook_content = yes/no`（預設 no）與
+   `hook_content_path` 存檔路徑（留空用
+   `~/.turmo/hook-logs/<provider>.jsonl`；相對路徑以家目錄為基準，
+   可用 `~`／環境變數，填目錄自動用 `<provider>.jsonl`）：yes 時
+   把該家 hook 收到的原始內容留在該主機指定檔案供除錯，
+   不送 collector；每家滿 10 MiB 輪替保留一份舊檔，
    關閉只停止新增、不刪舊 log。回傳格式各家不同：Antigravity PreToolUse 是
    fail-closed 必須印 `{"decision":"allow"}`，Claude Code/Codex 印 `{}`
    （Claude 的 decision 只接受 approve|block）。
