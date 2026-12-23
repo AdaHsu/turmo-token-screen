@@ -9,6 +9,7 @@ import os
 import socket
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -115,8 +116,12 @@ def state(x_relay_token: str | None = Header(default=None)):
                           "quota_pct": min(pcts) if pcts else None,
                           "subs": st.get("subs", []),
                           "last_active_sec": st.get("last_active_sec")})
-    return {"fetched_at": snap["fetched_at"], "providers": providers,
-            "handoff": None, "output": {}}
+    # fetched_at 是這次狀態回應的時間（右上角時鐘）；額度快照
+    # 快取 5 分鐘，它的時間另外放 quota_fetched_at，別混用，
+    # 不然狀態一直變、右上角時間卻停在上次抓額度那一刻
+    return {"fetched_at": datetime.now(timezone.utc).isoformat(),
+            "quota_fetched_at": snap["fetched_at"],
+            "providers": providers, "handoff": None, "output": {}}
 
 
 # ---- hooks 事件狀態（即時，檔案掃描兜底）----

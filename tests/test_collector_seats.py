@@ -240,3 +240,14 @@ def test_remote_quota_error_without_history():
     q = app._quotas["codex"]["home/Plus"]
     assert q["pct"] is None and "401" in q["error"]
     app._quotas.clear()
+
+
+def test_state_fetched_at_is_response_time_not_quota_cache(monkeypatch):
+    # 右上角時鐘要跟狀態一起更新，不能拿 5 分鐘快取的額度時間
+    old = "2026-12-23T00:00:00+00:00"
+    monkeypatch.setattr(app, "_quota",
+                        lambda: {"fetched_at": old, "providers": []})
+    monkeypatch.setattr(app, "all_status", lambda: {})
+    out = app.state(x_relay_token=app.RELAY_TOKEN or None)
+    assert out["quota_fetched_at"] == old
+    assert out["fetched_at"] != old
