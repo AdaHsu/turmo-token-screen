@@ -117,7 +117,8 @@ console 輸入 `snapshot`（可加路徑）把目前這一幀存成正向 PNG，
   檔名先找跟執行檔同名的 ini（turmo-client.exe → turmo-client.ini），
   再找 config.ini。啟動印出實際讀到的設定檔與連線目標。
 - exe：`package.cmd` 用 uvx + PyInstaller 打單檔（.cmd 純 ASCII + CRLF，
-  中文註解會被 cmd 編碼搞成亂碼指令）。
+  中文註解會被 cmd 編碼搞成亂碼指令），`--icon client\turmo-client.ico`
+  套用三位工程師圖標（PNG 原圖 `client/turmo-client.png`）。
 - collector：VM 上 systemd（`install-systemd.sh` 先 `uv sync`，
   unit 用 `uv run --no-sync`，開機不連網解析依賴）；Windows 上 `server.cmd`。
   更新流程：解壓覆蓋（不蓋 config）→ VM 跑 `bash update.sh`。

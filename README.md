@@ -56,7 +56,7 @@ Copy-Item client\config.example.ini config.ini   # 填 url 與三個 token
 uv run python client\client.py
 ```
 
-或跑 `package.cmd` 用 uvx + PyInstaller 打成單檔 `dist\turmo-client.exe`（免裝 Python），設定檔放 exe 旁邊（`turmo-client.ini` 或 `config.ini`）。
+或跑 `package.cmd` 用 uvx + PyInstaller 打成單檔 `dist\turmo-client.exe`（免裝 Python，exe 圖標用 `client\turmo-client.ico`），設定檔放 exe 旁邊（`turmo-client.ini` 或 `config.ini`）。
 
 client 執行中，在它的 console 輸入 `snapshot` + Enter，就把目前這一幀存成正向 PNG（不用拍照，也不會拍歪）：預設存到啟動時的工作目錄，檔名 `turmo-snapshot-YYYYMMDD-HHMMSS.png`，console 會印出完整路徑；`snapshot <路徑>` 可指定檔案或目錄。存的是 client 剛畫好的正向圖（辦公室 480×320、生產線 320×480），不是旋轉後送 USB 螢幕的那版；連不上 collector 的錯誤畫面也能截。
 
