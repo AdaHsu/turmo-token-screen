@@ -20,7 +20,8 @@ TURMO/Turing 3.5" USB 螢幕（320×480）不是真螢幕，是 USB serial 裝�
 
 ```
 VM（常開，已登入三家 agent）
-  collector/  FastAPI：額度（快取 5 分鐘）+ 狀態（即時）→ GET /state
+  collector/  FastAPI：額度（快取 5 分鐘）+ 狀態（即時）→ GET /state；
+              PlanUsage → GET /plan-usage/accounts[/{id}]（單帳號）
   hooks       三家 agent 事件 → POST /hook（即時狀態，檔案掃描兜底）
         │  Cloudflare Tunnel + Access service token + relay token
 隨身 client（家裡 PC / 辦公室 PC）
@@ -152,3 +153,11 @@ console 輸入 `snapshot`（可加路徑）把目前這一幀存成正向 PNG，
 - Antigravity 狀態粗糙：無通知事件、本地無狀態檔，hooks 之前只有程序判斷。
 - 額度端點未公開，可能隨版本失效；單家失敗只灰掉那區。
 - compact 進行中只有 hooks 的 PreCompact 抓得到，檔案掃描只看得到完成後。
+
+## PlanUsage API
+
+PlanUsage 本質是一鍵換一個帳號顯示使用率，只有畫面上的帳號才抓資料，因此 collector API 分探索與單帳號查詢：探索只回 metadata，查詢只回被問的帳號。剩餘百分比依 5 小時／每週分窗，Antigravity 以 group 區分 model pool；不得合併成單一百分比。帳號公開 ID 由 collector 持久化 registry 產生，不由 label/host 衍生；三個軸分開：帳號（誰登入）、plan/訂閱（帳號底下哪一份額度，PlanUsage 一列是帳號＋訂閱，plan 名稱只是屬性）、主機/地點（session 在哪台，只影響座位與資料來源，不進額度身分）。report ini 的 account（舊名 account_id）是帳號＋訂閱的跨主機穩定身分鍵，留空自動衍生；label（舊名 account）是顯示標籤，留空自動取 org 名/plan/帳號名。留下來要手填的，都是該訂閱沒有機器可讀資訊的補洞。
+
+## 顯示電源
+
+手動 `off`/`on` 與自動關閉並存：手動關優先、不自動亮。自動關看整個辦公室安靜多久——有人工作或剛等你（10 分鐘內瞪人）不關；全員閒置/睡著持續滿 auto_off_minutes（預設 10）才關，等你的人因此是睡著後再 10 分鐘關燈。有人工作或新等你立刻亮回來。

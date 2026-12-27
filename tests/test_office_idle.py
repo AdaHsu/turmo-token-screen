@@ -126,27 +126,59 @@ def test_quota_line_on_engineer_by_account():
         {"host": "vm", "account": "個人", "tag": "V", "pct": 82},
         {"host": "office", "account": "公司", "tag": "O", "pct": 45},
     ])
-    seat = {"label": "改 code@公司", "account": "公司",
-            "host": "office", "main": False}
-    assert office.quota_line(seat, provider) == "@公司 45%"
-    # 同帳號另一個工程師顯示同一份額度
-    seat2 = {"label": "查資料@個人", "account": "個人",
-             "host": "vm", "main": True}
-    assert office.quota_line(seat2, provider) == "@個人 82%"
+    seat = {"label": "改 code", "account": "公司",
+            "host": "辦公室", "main": False}
+    assert office.quota_line(seat, provider) == "@辦公室 45%"
+    # 同帳號另一個工程師顯示同一份額度，地點各自
+    seat2 = {"label": "查資料", "account": "個人",
+             "host": "家裡", "main": True}
+    assert office.quota_line(seat2, provider) == "@家裡 82%"
+
+
+def test_plate_text_is_plan_name():
+    provider = _provider([
+        {"host": "vm", "account": "公司", "plan": "team", "pct": 81},
+        {"host": "home", "account": "Plus", "plan": "plus", "pct": 76},
+    ])
+    seat = {"label": "改 code", "account": "公司", "host": "VM",
+            "main": True}
+    assert office.plate_text(seat, provider) == "Team"
+    assert office.quota_line(seat, provider) == "@VM 81%"
+    seat2 = {"label": "改 code", "account": "Plus", "host": "家裡",
+             "main": False}
+    assert office.plate_text(seat2, provider) == "Plus"
+    assert office.quota_line(seat2, provider) == "@家裡 76%"
+
+
+def test_plate_text_two_same_plan_user_labels_pro1_pro2():
+    provider = _provider([
+        {"host": "VM", "account": "Pro1", "account_id": "auto-a",
+         "plan": "pro", "pct": 81},
+        {"host": "家裡", "account": "Pro2", "account_id": "auto-b",
+         "plan": "pro", "pct": 45},
+    ])
+    seat = {"label": "改 code", "account": "Pro1",
+            "account_id": "auto-a", "host": "VM", "main": True}
+    assert office.plate_text(seat, provider) == "Pro1"
+    assert office.quota_line(seat, provider) == "@VM 81%"
+    seat2 = {"label": "改 code", "account": "Pro2",
+             "account_id": "auto-b", "host": "家裡", "main": False}
+    assert office.plate_text(seat2, provider) == "Pro2"
+    assert office.quota_line(seat2, provider) == "@家裡 45%"
 
 
 def test_quota_line_old_collector_label_suffix():
     provider = _provider([
         {"host": "office", "account": "公司", "tag": "O", "pct": 45}])
-    seat = {"label": "改 code@公司", "host": "office", "main": False}
-    assert office.quota_line(seat, provider) == "@公司 45%"
+    seat = {"label": "改 code@公司", "host": "辦公室", "main": False}
+    assert office.quota_line(seat, provider) == "@辦公室 45%"
 
 
 def test_quota_line_no_account_falls_back_to_tag():
     provider = _provider([
-        {"host": "office", "account": "", "tag": "O", "pct": 45}])
-    seat = {"label": "改 code", "host": "office", "main": False}
-    assert office.quota_line(seat, provider) == "@O 45%"
+        {"host": "辦公室", "account": "", "tag": "O", "pct": 45}])
+    seat = {"label": "改 code", "host": "辦公室", "main": False}
+    assert office.quota_line(seat, provider) == "@辦公室 45%"
 
 
 def test_quota_line_sub_has_none():
@@ -162,7 +194,7 @@ def test_quota_line_file_scan_main_uses_vm_quota():
         {"host": "office", "account": "公司", "tag": "O", "pct": 45},
     ])
     seat = {"label": "改 code", "main": True}
-    assert office.quota_line(seat, provider) == "@個人 82%"
+    assert office.quota_line(seat, provider) == "@vm 82%"
 
 
 def test_quota_line_file_scan_main_uses_local_quota():
@@ -172,4 +204,23 @@ def test_quota_line_file_scan_main_uses_local_quota():
         {"host": "office-pc", "account": "個人", "tag": "O", "pct": 82},
     ])
     seat = {"label": "改 code", "main": True}
-    assert office.quota_line(seat, provider) == "@公司 45%"
+    assert office.quota_line(seat, provider) == "@Agent 45%"
+
+
+def test_quota_line_place_field_wins_over_hostname():
+    provider = _provider([
+        {"host": "DESKTOP-EXAMPLE", "place": "家裡", "account": "Plus",
+         "plan": "plus", "pct": 76}])
+    seat = {"label": "改 code", "account": "Plus",
+            "host": "DESKTOP-EXAMPLE", "place": "家裡", "main": True}
+    assert office.quota_line(seat, provider) == "@家裡 76%"
+
+
+def test_quota_line_long_hostname_omitted_pct_kept():
+    # 舊 report 沒送 place、host 是長 hostname：硬塞會把 % 截掉
+    provider = _provider([
+        {"host": "DESKTOP-EXAMPLE", "account": "Plus",
+         "plan": "plus", "pct": 76}])
+    seat = {"label": "改 code", "account": "Plus",
+            "host": "DESKTOP-EXAMPLE", "main": True}
+    assert office.quota_line(seat, provider) == "76%"

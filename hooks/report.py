@@ -7,7 +7,8 @@ keep_hook_content = yes，並用 hook_content_path 指定存檔路徑，
 ~/.turmo/hook-logs/<provider>.jsonl，原始內容不送 collector。
 用法（設定檔裡）：report.py claude_code|codex|antigravity"""
 import configparser
-from datetime import datetime
+from datetime import datetime, timezone
+import hashlib
 import json
 import os
 import shutil
@@ -45,16 +46,109 @@ def _hook_content_path(provider, raw_path=""):
     return path
 
 
+def _identity_source(provider):
+    """這家登入身分的本機來源檔與原始識別字串，找不到回 (None, "")。
+
+    只讀識別欄位、不讀 token；原始識別（uuid/email）不離開這台，
+    送 collector 的只有雜湊後的 account_id。"""
+    home = Path.home()
+    try:
+        if provider == "claude_code":
+            config_dir = os.environ.get("CLAUDE_CONFIG_DIR")
+            path = (Path(config_dir) / ".claude.json" if config_dir
+                    else home / ".claude.json")
+            oauth = json.loads(path.read_text(
+                encoding="utf-8-sig")).get("oauthAccount") or {}
+            account = (oauth.get("accountUuid") or "").strip()
+            org = (oauth.get("organizationUuid") or "").strip()
+            label = (oauth.get("organizationName") or "").strip()
+            # 同一人 personal + Team 是兩個訂閱，org 必須進身分
+            return path, f"{account}\0{org}" if account else "", label
+        if provider == "codex":
+            path = home / ".codex" / "auth.json"
+            tokens = json.loads(path.read_text(
+                encoding="utf-8-sig")).get("tokens") or {}
+            return path, (tokens.get("account_id") or "").strip(), \
+                _codex_plan_label(tokens.get("id_token") or "")
+        if provider == "antigravity":
+            path = home / ".gemini" / "google_accounts.json"
+            active = json.loads(path.read_text(
+                encoding="utf-8-sig")).get("active") or ""
+            if active.strip():
+                email = active.strip().lower()
+                return path, email, email.split("@")[0]
+            path = home / ".gemini" / "google_account_id"
+            return path, path.read_text(encoding="utf-8-sig").strip(), ""
+    except Exception:
+        return None, "", ""
+    return None, "", ""
+
+
+def _codex_plan_label(id_token):
+    """從 Codex id_token 的 plan claim 取顯示標籤（Plus/Pro…）。
+
+    只解 payload 不驗簽——本機檔案、只當標籤用，不做身分判斷。"""
+    try:
+        import base64
+        payload = id_token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(payload))
+        auth = claims.get("https://api.openai.com/auth") or {}
+        plan = (auth.get("chatgpt_plan_type") or "").strip()
+        return plan.title() if plan else ""
+    except Exception:
+        return ""
+
+
+def derived_label(provider):
+    """ini 沒填 label 時的自動顯示標籤：Claude org 名、Codex plan、
+    Antigravity 帳號名。都拿不到回空字串（畫面退回位置代號）。"""
+    derived_account_id(provider)  # 順便刷新快取（含 label）
+    cache = Path.home() / ".turmo" / f"account-id-{provider}.txt"
+    try:
+        lines = cache.read_text(encoding="utf-8").split("\n")
+        return lines[2].strip() if len(lines) > 2 else ""
+    except Exception:
+        return ""
+
+
+def derived_account_id(provider):
+    """ini 沒填 account_id 時，從這家登入身分自動衍生穩定代號。
+
+    同帳號不同主機衍生出同一個值，探索清單自動收斂成一列；
+    來源檔沒變就用快取（~/.claude.json 可能很大，不要每次 hook 都讀）。"""
+    path, identity, label = _identity_source(provider)
+    if not identity:
+        return ""
+    cache = Path.home() / ".turmo" / f"account-id-{provider}.txt"
+    try:
+        mtime = str(path.stat().st_mtime_ns)
+        cached = cache.read_text(encoding="utf-8").split("\n")
+        if len(cached) >= 3 and cached[0] == mtime and cached[1]:
+            return cached[1].strip()
+    except Exception:
+        mtime = ""
+    digest = hashlib.sha256(
+        f"{provider}\0{identity}".encode()).hexdigest()[:16]
+    derived = f"auto-{digest}"
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(f"{mtime}\n{derived}\n{label}", encoding="utf-8")
+    except Exception:
+        pass
+    return derived
+
+
 def _cfg(provider=None):
     """跨主機回報設定 ~/.turmo-report.ini：
-    [collector] url / relay_token / cf_access_client_id /
+    [report] url / relay_token / cf_access_client_id /
     cf_access_client_secret，host 可留空（程式取主機名稱）。
     帳號分家設在 [claude] / [codex] / [antigravity] 各自的
     account——同一台上三家可能是不同帳號；同 section 的
     keep_hook_content = yes/no 決定這家是否把 hook 收到的
     原始內容留在本機（預設 no），同 section 的
     hook_content_path 指定存檔路徑（留空用預設路徑）。舊寫法
-    [collector] account_<provider> / account 共同預設仍可讀。
+    [report] account_<provider> / account 共同預設仍可讀。
     沒設定檔 = 本機 collector（VM 現況）。"""
     # interpolation=None：路徑可寫 %USERPROFILE% 這類環境變數，
     # token 裡有 % 也不會被 ini 插值弄壞
@@ -66,29 +160,62 @@ def _cfg(provider=None):
         # ini 寫錯不能讓 hook crash（Antigravity fail-closed 會被擋）。
         # 先記下原因：hook 本體只放行、不回報；init hello 再印出來。
         config_error = str(e).replace("\n", "；")
-    g = lambda k, d="": c.get("collector", k, fallback=d).strip()
+    # 區段叫 [report]（這台機器回報用的設定，collector 不讀此檔）；
+    # 舊名 [collector] 相容讀取，[report] 優先
+    def g(k, d=""):
+        return (c.get("report", k, fallback="").strip()
+                or c.get("collector", k, fallback=d).strip())
     account = ""
+    account_id = ""
+    manual_label = manual_account = False
     keep_hook_content = False
     hook_content_path = ""
     if provider:
         section = SECTIONS.get(provider, provider)
-        account = c.get(section, "account", fallback="").strip() \
-            or g(f"account_{provider}")
+        # 新名：label=顯示標籤、account=身分（留空自動衍生）。
+        # 舊名相容：只有 account 時它是舊標籤；account_id 是舊身分。
+        raw_label = c.get(section, "label", fallback="").strip()
+        raw_account = c.get(section, "account", fallback="").strip()
+        raw_id = c.get(section, "account_id", fallback="").strip()
+        if raw_label:
+            account, account_id = raw_label, raw_account or raw_id
+            manual_label, manual_account = True, bool(raw_account)
+        else:
+            account = raw_account or g(f"account_{provider}")
+            account_id = raw_id
+            manual_label = bool(account)
+        # 都不填最好：身分與標籤都從登入資料自動拿，手填只是覆蓋
+        account_id = account_id or derived_account_id(provider)
+        account = account or derived_label(provider)
         keep_hook_content = c.get(
             section, "keep_hook_content", fallback="no"
         ).strip().lower() in {"yes", "true", "on", "1"}
         hook_content_path = str(_hook_content_path(
             provider,
             c.get(section, "hook_content_path", fallback="")))
+    # 地點與主機身分是兩個軸：place 是顯示用的地點名（家裡/辦公室/VM，
+    # 機器不知道自己在哪，只能手填）；host 是主機身分，留空取 hostname，
+    # collector 靠它認本機/分座位，不要拿地點名冒充。上一版叫人把中文
+    # 地點填進 host，照填過的自動轉成 place、host 回到 hostname。
+    hostname = socket.gethostname()
+    raw_host = g("host")
+    place = g("place")
+    if not place and raw_host and raw_host != hostname \
+            and any(ord(ch) > 127 for ch in raw_host):
+        place, raw_host = raw_host, ""
     url = g("url") or "http://127.0.0.1:8765/hook"
     if not url.rstrip("/").endswith("/hook"):
         url = url.rstrip("/") + "/hook"  # 填 base 網址也行，程式補路徑
     return {"url": url,
-            "host": g("host") or socket.gethostname(),
+            "host": raw_host or hostname,
+            "place": place,
             "relay_token": g("relay_token"),
             "cf_id": g("cf_access_client_id"),
             "cf_secret": g("cf_access_client_secret"),
             "account": account or g("account"),
+            "manual_label": manual_label,
+            "manual_account": manual_account,
+            "account_id": account_id,
             "tag": g("tag"),
             "keep_hook_content": keep_hook_content,
             "hook_content_path": hook_content_path,
@@ -163,23 +290,52 @@ def _get(url, headers):
         return json.loads(resp.read())
 
 
+def _iso(value):
+    if value is None or value == "":
+        return None
+    if isinstance(value, (int, float)):
+        ts = value / 1000 if value > 10_000_000_000 else value
+        return datetime.fromtimestamp(ts, timezone.utc).isoformat().replace("+00:00", "Z")
+    try:
+        dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _quota_window(label, remaining, resets_at, group=None):
+    return {"group": group, "label": label,
+            "used_pct": None if remaining is None else 100 - remaining,
+            "remaining_pct": remaining,
+            "window_seconds": {"5h": 18000, "weekly": 604800}.get(label),
+            "resets_at": _iso(resets_at)}
+
+
 def fetch_quota(provider):
-    """回傳 [{label, remaining_pct}]；失敗回 None（憑證過期等 agent 自己刷新）。"""
+    """回傳 {windows, extras, plan, reset_credits_available}。
+
+    剩餘百分比依 5 小時／每週分窗；Antigravity 每個 pool 再以
+    group 區分。失敗 raise，由 quota_main 回報 quota_error。"""
     home = Path.home()
     if provider == "claude_code":
-        cred = json.loads((home / ".claude" / ".credentials.json")
-                          .read_text(encoding="utf-8-sig"))
-        token = cred["claudeAiOauth"]["accessToken"]
+        oauth = json.loads((home / ".claude" / ".credentials.json")
+                           .read_text(encoding="utf-8-sig"))["claudeAiOauth"]
         data = _get("https://api.anthropic.com/api/oauth/usage", {
-            "Authorization": f"Bearer {token}",
+            "Authorization": f"Bearer {oauth['accessToken']}",
             "anthropic-beta": "oauth-2025-04-20",
             "User-Agent": "turmo-report/0.6"})
-        out = []
+        windows = []
         for key, label in (("five_hour", "5h"), ("seven_day", "weekly")):
-            used = (data.get(key) or {}).get("utilization")
-            if used is not None:
-                out.append({"label": label, "remaining_pct": 100 - used})
-        return out or None
+            w = data.get(key) or {}
+            used = w.get("utilization")
+            windows.append(_quota_window(
+                label, None if used is None else 100 - used,
+                w.get("resets_at")))
+        return {"windows": windows, "extras": [],
+                "plan": oauth.get("subscriptionType"),
+                "reset_credits_available": None}
     if provider == "codex":
         tokens = json.loads((home / ".codex" / "auth.json")
                             .read_text(encoding="utf-8-sig"))["tokens"]
@@ -187,37 +343,69 @@ def fetch_quota(provider):
             "Authorization": f"Bearer {tokens['access_token']}",
             "ChatGPT-Account-Id": tokens.get("account_id", ""),
             "User-Agent": "turmo-report/0.6"})
-        out = []
+        def parse_window(w):
+            seconds = w.get("limit_window_seconds")
+            label = {18000: "5h", 604800: "weekly"}.get(seconds)
+            if not label:
+                return None
+            used = w.get("used_percent", w.get("used_percentage"))
+            reset = w.get("reset_at")
+            if reset is None and w.get("reset_after_seconds") is not None:
+                reset = time.time() + w["reset_after_seconds"]
+            return _quota_window(label,
+                                 None if used is None else 100 - used, reset)
         rl = data.get("rate_limit") or {}
-        for key in ("primary_window", "secondary_window"):
-            w = rl.get(key) or {}
-            label = {18000: "5h", 604800: "weekly"}.get(
-                w.get("limit_window_seconds"))
-            if label and w.get("used_percent") is not None:
-                out.append({"label": label,
-                            "remaining_pct": 100 - w["used_percent"]})
-        return out or None
+        windows = [w for w in (parse_window(rl.get(k) or {})
+                               for k in ("primary_window", "secondary_window")) if w]
+        extras = []
+        for item in data.get("additional_rate_limits") or []:
+            if not isinstance(item, dict):
+                continue
+            win = parse_window(((item.get("rate_limit") or {})
+                                .get("primary_window") or {}))
+            if win:
+                extras.append({
+                    "group": None,
+                    "name": str(item.get("name") or item.get("limit_name") or
+                                item.get("metered_feature") or
+                                item.get("model") or "extra"),
+                    "used_pct": win["used_pct"],
+                    "remaining_pct": win["remaining_pct"],
+                    "window_seconds": win["window_seconds"],
+                    "resets_at": win["resets_at"]})
+        return {"windows": windows, "extras": extras,
+                "plan": data.get("plan_type"),
+                "reset_credits_available":
+                    (data.get("rate_limit_reset_credits") or {})
+                    .get("available_count")}
     if provider == "antigravity":
-        # hook 的 PATH 不一定含 ~/.local/bin（agy 裝在那），找不到就退回該路徑
         agy = shutil.which("agy") or str(
             Path.home() / ".local" / "bin" / "agy")
+        kw = {}
+        if sys.platform == "win32":
+            # agy 若是 .cmd/.ps1 shim，不加這個會彈 PowerShell 視窗
+            kw["creationflags"] = subprocess.CREATE_NO_WINDOW
         out = subprocess.run([agy, "usage", "--json"], capture_output=True,
-                             text=True, timeout=60)
+                             text=True, timeout=60, **kw)
         if not out.stdout.strip():
             raise RuntimeError(
                 f"agy usage 無輸出（exit {out.returncode}）："
                 f"{out.stderr.strip()[:200]}")
         data = json.loads(out.stdout)
-        wins = []
+        windows = []
         groups = (((data.get("command") or {}).get("data") or {})
                   .get("groups") or [])
         for g in groups:
             for b in g.get("buckets", []):
-                if b.get("remaining_fraction") is not None:
-                    wins.append({"label": b.get("window", "?"),
-                                 "remaining_pct":
-                                     b["remaining_fraction"] * 100})
-        return wins or None
+                label = {"5h": "5h", "five_hour": "5h",
+                         "weekly": "weekly", "seven_day": "weekly",
+                         "week": "weekly"}.get(b.get("window"), b.get("window"))
+                frac = b.get("remaining_fraction")
+                windows.append(_quota_window(
+                    label, None if frac is None else frac * 100,
+                    b.get("reset_time"), group=g.get("name", "?")))
+        return {"windows": windows, "extras": [], "plan": None,
+                "reset_credits_available": None}
     return None
 
 
@@ -240,7 +428,9 @@ def hello_main(provider):
     acct = f"@{cfg['account']}" if cfg["account"] else "帳號未填（畫面會顯示位置代號）"
     try:
         _post(cfg, {"provider": provider, "event": "Hello",
-                    "host": cfg["host"], "account": cfg["account"],
+                    "host": cfg["host"], "place": cfg["place"],
+                    "account": cfg["account"],
+                    "account_id": cfg.get("account_id", ""),
                     "tag": cfg["tag"]})
     except Exception as e:
         print(f"{provider}: 回報送不到 {cfg['url']}（{e}）——"
@@ -252,8 +442,16 @@ def hello_main(provider):
         return 1
     keep = (f"開（{cfg['hook_content_path']}）"
             if cfg["keep_hook_content"] else "關")
-    print(f"{provider}: 回報送達 {cfg['url']}，{acct}；"
+    place = cfg["place"] or "未填（畫面第二行只顯示剩餘%）"
+    print(f"{provider}: 回報送達 {cfg['url']}，{acct}；地點：{place}；"
           f"hook 內容保留：{keep}")
+    if provider == "antigravity" and not (
+            cfg.get("manual_label") and cfg.get("manual_account")
+            and cfg["place"]):
+        # agy 不提供登入者資訊，自動衍生不可靠，建議自行填
+        print("antigravity: 提醒——agy 不提供登入者資訊，"
+              "建議在 ini 自行填 [antigravity] label/account，"
+              "以及 [report] place（地點）")
     if log_error is not None:
         print(f"{provider}: hook 內容保留開了，但存檔路徑寫不進去 "
               f"{cfg['hook_content_path']}（{log_error}）——"
@@ -272,18 +470,24 @@ def quota_main(provider):
         cfg = _cfg(provider)
         if cfg["config_error"]:
             return  # ini 壞了不要猜 collector 位址亂送；init hello 會講
-        wins = fetch_quota(provider)
-        if not wins:
+        quota = fetch_quota(provider)
+        if not quota or not any(
+                isinstance(w, dict) and w.get("remaining_pct") is not None
+                for w in quota.get("windows") or []):
             raise RuntimeError("額度端點回了空資料（憑證可能過期）")
         _post(cfg, {"provider": provider, "event": "Quota",
-                    "host": cfg["host"], "account": cfg["account"], "tag": cfg["tag"],
-                    "quota": wins})
+                    "host": cfg["host"], "place": cfg["place"],
+                    "account": cfg["account"],
+                    "account_id": cfg.get("account_id", ""),
+                    "tag": cfg["tag"], "quota": quota})
     except Exception as e:
         if cfg is None:
             return
         try:
             _post(cfg, {"provider": provider, "event": "Quota",
-                        "host": cfg["host"], "account": cfg["account"],
+                        "host": cfg["host"], "place": cfg["place"],
+                    "account": cfg["account"],
+                        "account_id": cfg.get("account_id", ""),
                         "tag": cfg["tag"], "quota_error": str(e)[:200]})
         except Exception:
             pass  # collector 都連不上就沒地方講了，不擋 agent
@@ -299,7 +503,7 @@ def maybe_quota(provider):
         stamp.touch()
         kw = {}
         if sys.platform == "win32":
-            kw["creationflags"] = subprocess.CREATE_NO_WINDOW | 0x8
+            kw["creationflags"] = subprocess.CREATE_NO_WINDOW
         else:
             kw["start_new_session"] = True
         subprocess.Popen([sys.executable, str(Path(__file__).resolve()),
@@ -361,12 +565,16 @@ def main():
         try:
             _post(cfg, {"provider": provider, "event": event, "tool": tool,
                         "target": target, "host": cfg["host"],
-                        "account": cfg["account"], "tag": cfg["tag"],
+                        "place": cfg["place"],
+                        "account": cfg["account"],
+                        "account_id": cfg.get("account_id", ""),
+                        "tag": cfg["tag"],
                         "session": data.get("session_id")
                         or data.get("conversationId") or ""})
         except Exception:
             pass  # collector 沒跑也不擋 agent
-        maybe_quota(provider)
+        if not os.environ.get("TURMO_DOCTOR"):
+            maybe_quota(provider)
     except Exception:
         pass  # hook 本體出任何錯都不能擋 agent；設定問題由 init hello 講
     finally:

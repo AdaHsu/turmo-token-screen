@@ -117,7 +117,15 @@ def _is_canonical_entry(entry, provider, event, hook):
         return False
     normalized_command = command.replace("\\", "/").lower()
     normalized_hook = str(hook).replace("\\", "/").lower()
-    return normalized_hook in normalized_command
+    if normalized_hook not in normalized_command:
+        return False
+    # command 裡的 python 路徑已不存在（例如指向解壓資料夾的 .venv，
+    # 資料夾被刪/搬走）就不能保留，否則 hook 每次都 exit 1。
+    m = re.match(r'\s*(?:"([^"]+)"|(\S+))', command)
+    exe = (m.group(1) or m.group(2)) if m else ""
+    if ("/" in exe or "\\" in exe) and not Path(exe).exists():
+        return False
+    return True
 
 
 def _sync_event(handlers, provider, event, hook, executable):
@@ -169,7 +177,11 @@ def sync_provider_config(cfg, provider, events, hook, executable):
 
 def main(home=None, executable=None):
     home = Path.home() if home is None else Path(home)
-    executable = sys.executable if executable is None else executable
+    if executable is None:
+        # init 經 uv run 執行時 sys.executable 是解壓資料夾裡的 .venv，
+        # 資料夾一刪 hook 就全掛；註冊要用 venv 外的穩定 python。
+        base = getattr(sys, "_base_executable", "")
+        executable = base if base and Path(base).exists() else sys.executable
     # report.py 複製到 ~/.turmo/，hook 註冊那份；解壓資料夾之後可刪
     src = Path(__file__).resolve().parent / "report.py"
     hook = home / ".turmo" / "report.py"

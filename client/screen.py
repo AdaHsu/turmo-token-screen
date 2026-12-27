@@ -10,7 +10,8 @@ DISPLAY_BITMAP(197) 後接 RGB565 little-endian 像素流，分段送避免塞�
 import time
 
 VID, PID = 0x1A86, 0x5722
-CMD_CLEAR, CMD_SCREEN_ON, CMD_BRIGHTNESS, CMD_BITMAP = 102, 109, 110, 197
+CMD_CLEAR, CMD_SCREEN_OFF, CMD_SCREEN_ON, CMD_BRIGHTNESS, CMD_BITMAP = \
+    102, 108, 109, 110, 197
 
 
 def encode_coords(x, y, ex, ey):
@@ -61,13 +62,32 @@ class Screen:
                     "Windows 裝置管理員看有沒有多出 USB 序列裝置。")
         self.ser = serial.Serial(port, 115200, timeout=1)
         self.port = port
-        self._cmd(CMD_SCREEN_ON)
-        # Rev A 高亮度會熱，預設 25%
-        self._cmd(CMD_BRIGHTNESS, payload=bytes([max(0, min(100, brightness))]))
+        self.brightness = max(0, min(100, brightness))
+        self.turn_on()
         self._cmd(CMD_CLEAR)
 
     def _cmd(self, cmd, x=0, y=0, ex=0, ey=0, payload=b""):
         self.ser.write(encode_coords(x, y, ex, ey) + bytes([cmd]) + payload)
+
+    def set_brightness(self, brightness):
+        """brightness 是百分比 0-100。協定把 level 放在 x 座標欄位，
+        而且是反的：x=0 最亮、x=255 背光關。之前把百分比放在
+        payload、x 留 0，等於一直送最亮——off 送 0 反而最亮。"""
+        pct = max(0, min(100, int(brightness)))
+        raw = round(255 * (100 - pct) / 100)
+        self._cmd(CMD_BRIGHTNESS, x=raw)
+        self.ser.flush()
+
+    def turn_off(self):
+        """關背光（108）並把亮度設到最暗；client 仍持續抓狀態。"""
+        self.set_brightness(0)
+        self._cmd(CMD_SCREEN_OFF)
+        self.ser.flush()
+
+    def turn_on(self):
+        self._cmd(CMD_SCREEN_ON)
+        # Rev A 高亮度會熱，預設 25%
+        self.set_brightness(self.brightness)
 
     def show(self, image):
         w, h = image.size

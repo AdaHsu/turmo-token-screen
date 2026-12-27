@@ -4,6 +4,9 @@
   uv run python client/client.py --preview  # 只存 client-preview.png
 執行中在 console 輸入 snapshot + Enter：把目前畫面存成 PNG
 （正向圖，不用拍照）；snapshot <路徑> 可指定存檔路徑。
+輸入 off / on 可手動關閉／開啟顯示；全員閒置或睡著滿
+[display] auto_off_minutes（預設 10，0=停用）也會自動關閉，
+有人開始工作或變成等你時自動亮回來。手動 off 不自動亮。
 
 設定讀同目錄 config.ini：
   [vm]
@@ -29,6 +32,19 @@ sys.path.insert(0, str(Path(__file__).parent))
 from production import render_production  # noqa: E402
 
 FETCH_SEC = 5
+
+
+def _float(value, default, name=""):
+    # 行尾註解（auto_off_minutes = 0 # 停用）configparser 不剝，先剝掉；
+    # 還是解析不了就印警告，不要靜默退回預設值讓停用失效
+    if isinstance(value, str):
+        value = value.split("#", 1)[0].split(";", 1)[0].strip()
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        print(f"警告：{name or '設定'} 的值 {value!r} 看不懂，"
+              f"先用預設 {default:g}", flush=True)
+        return default
 
 
 def load_config() -> dict:
@@ -62,6 +78,8 @@ def load_config() -> dict:
         "office_subs": (office.get("sub1", "codex"), office.get("sub2", "antigravity")),
         "flipped": office.get("orientation", "normal").strip().lower() == "flipped",
         "mode": office.get("mode", "production").strip().lower(),
+        "auto_off_minutes": _float(office.get("auto_off_minutes", "10"), 10,
+                                   "auto_off_minutes"),
     }
 
 
@@ -149,25 +167,107 @@ def _stdin_commands(commands):
         pass
 
 
-def handle_snapshot_commands(commands, frame):
+def office_is_quiet(state):
+    """整個辦公室是否安靜：沒人工作、沒人剛等你。
+
+    waiting 滿 10 分鐘會變 sleeping，所以睡著後才開始算安靜；
+    額度與時鐘變化不算動靜。抓不到狀態（None）不算安靜。"""
+    if not state or not state.get("providers"):
+        return False
+    for provider in state["providers"]:
+        seats = provider.get("seats") or []
+        # 有 seats 時以 seats 為準：彙總 status 是檔案掃描兜底，
+        # Agy 等輸入時 process 還活著、彙總會翻回 working，
+        # 但座位上的人明明睡著了——看彙總就永遠不自動關
+        if not seats and provider.get("status") in ("working", "waiting"):
+            return False
+        for seat in seats:
+            if seat.get("status") in ("working", "waiting"):
+                return False
+        if any(sub.get("active") for sub in provider.get("subs") or []):
+            return False
+    return True
+
+
+class DisplayPower:
+    """顯示電源狀態：手動 off 優先；自動關只看辦公室安靜多久。"""
+
+    def __init__(self, auto_off_minutes=10):
+        self.auto_off_sec = max(0, auto_off_minutes) * 60
+        self.manual_off = False
+        self.is_off = False
+        self.quiet_since = None
+
+    def command(self, name, now):
+        if name == "off":
+            self.manual_off = True
+        elif name == "on":
+            self.manual_off = False
+            self.quiet_since = now  # 手動開燈後重新計安靜時間，不立刻又關
+        return self.manual_off
+
+    def update(self, state, now):
+        """回傳目前應否關閉顯示。"""
+        if self.manual_off:
+            self.is_off = True
+            return True
+        if not office_is_quiet(state):
+            self.quiet_since = None
+            self.is_off = False
+            return False
+        if self.quiet_since is None:
+            self.quiet_since = now
+        self.is_off = bool(self.auto_off_sec and
+                           now - self.quiet_since >= self.auto_off_sec)
+        return self.is_off
+
+
+def handle_commands(commands, frame, power, now=None, screen_off=None):
+    """處理 snapshot / off / on。
+
+    off/on 的結果訊息由主迴圈在真的切換背光時印一次；這裡只在
+    已經是該狀態時回一句，避免指令處理與狀態切換各印一次。"""
+    now = time.time() if now is None else now
+    changed = False
     while True:
         try:
             line = commands.get_nowait()
         except queue.Empty:
-            return
+            return changed
         if not line:
             continue
         parts = line.split(maxsplit=1)
-        if parts[0].lower() not in ("snapshot", "s"):
-            print(f"不認識的指令：{line}（截圖請輸入 snapshot）", flush=True)
-        elif frame is None:
-            print("snapshot：還沒有畫面可截", flush=True)
+        cmd = parts[0].lower()
+        if cmd in ("off", "on"):
+            was_manual = power.manual_off
+            power.command(cmd, now)
+            changed = True
+            if screen_off is not None and screen_off == (cmd == "off"):
+                if cmd == "off" and not was_manual:
+                    # 本來是自動關，現在變手動關：之後不會自動亮，要講清楚
+                    print("顯示已改為手動關閉（不會自動亮，輸入 on 開啟）",
+                          flush=True)
+                else:
+                    print("顯示已經關閉（輸入 on 開啟）" if cmd == "off"
+                          else "顯示已經開啟", flush=True)
+        elif cmd in ("snapshot", "s"):
+            if frame is None:
+                print("snapshot：還沒有畫面可截", flush=True)
+            else:
+                try:
+                    path = save_snapshot(
+                        frame, parts[1] if len(parts) > 1 else "")
+                    print(f"snapshot 已存：{path}", flush=True)
+                except Exception as e:
+                    print(f"snapshot 失敗：{e}", flush=True)
         else:
-            try:
-                path = save_snapshot(frame, parts[1] if len(parts) > 1 else "")
-                print(f"snapshot 已存：{path}", flush=True)
-            except Exception as e:
-                print(f"snapshot 失敗：{e}", flush=True)
+            print(f"不認識的指令：{line}（snapshot 截圖、off 關閉、on 開啟）",
+                  flush=True)
+
+
+# 舊名稱保留給既有測試/外部呼叫
+def handle_snapshot_commands(commands, frame):
+    handle_commands(commands, frame, DisplayPower(0))
 
 
 def main():
@@ -203,37 +303,63 @@ def main():
     commands = queue.Queue()
     threading.Thread(target=_stdin_commands, args=(commands,),
                      daemon=True).start()
-    print("送畫面中，輸入 snapshot + Enter 截目前畫面，Ctrl+C 結束",
-          flush=True)
+    power = DisplayPower(cfg.get("auto_off_minutes", 10))
+    print("送畫面中，輸入 snapshot 截圖、off 關閉顯示、on 開啟顯示，"
+          "Ctrl+C 結束", flush=True)
+    if power.auto_off_sec:
+        print(f"全員閒置/睡著滿 {cfg.get('auto_off_minutes', 10):g} "
+              "分鐘自動關閉顯示", flush=True)
     tick, last_fetch = 0, 0.0
+    fetch_failures = 0
     latest_frame = None
+    screen_off = False
     try:
         while True:
-            handle_snapshot_commands(commands, latest_frame)
+            handle_commands(commands, latest_frame, power,
+                            screen_off=screen_off)
             if time.time() - last_fetch >= FETCH_SEC:
                 try:
                     state = fetch(cfg)
                     last_error = ""
+                    fetch_failures = 0
                 except Exception as e:
                     last_error = str(e)
+                    fetch_failures += 1
                     print("抓狀態失敗：", e, flush=True)
                 last_fetch = time.time()
-            if state is None:
+            # 連續抓不到就不要拿舊 state 無限期判讀：自動關著時
+            # collector 掛了會永遠黑著像壞掉，舊 state 是 working
+            # 則永遠亮著凍結。3 次失敗（約 15 秒）後改顯示錯誤畫面，
+            # 自動關也跟著亮回來（手動 off 不受影響）
+            if state is None or fetch_failures >= 3:
                 latest_frame = error_frame(last_error, office=args.office)
+                should_off = power.update(None, time.time())
+            else:
+                latest_frame = render_frame(state, tick, cfg, args.office)
+                should_off = power.update(state, time.time())
+                tick += 1
+            if should_off and not screen_off:
+                scr.turn_off()
+                screen_off = True
+                print("顯示已手動關閉（輸入 on 開啟，不會自動亮）"
+                      if power.manual_off else
+                      "辦公室安靜太久，顯示自動關閉"
+                      "（有人工作/等你時自動開啟）", flush=True)
+            elif not should_off:
+                if screen_off:
+                    scr.turn_on()
+                    screen_off = False
+                    print("顯示已開啟", flush=True)
                 scr.show(display_frame(latest_frame, cfg, args.office))
-                handle_snapshot_commands(commands, latest_frame)
-                time.sleep(1)
-                continue
-            latest_frame = render_frame(state, tick, cfg, args.office)
-            scr.show(display_frame(latest_frame, cfg, args.office))
-            handle_snapshot_commands(commands, latest_frame)
-            tick += 1
-            time.sleep(0.22)
+            handle_commands(commands, latest_frame, power,
+                            screen_off=screen_off)
+            time.sleep(1 if state is None or screen_off else 0.22)
     except KeyboardInterrupt:
-        # 結束前送最後一幀：全員下班
+        # 結束前送最後一幀：全員下班（關著也要亮回來送）
         try:
             if state is None:
                 raise RuntimeError("no state")
+            scr.turn_on()
             off = {"fetched_at": state.get("fetched_at"),
                    "providers": [{**p, "status": "idle", "task": "下班了",
                                   "subs": [], "seats": [], "last_active_sec": 99999}

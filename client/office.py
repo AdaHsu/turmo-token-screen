@@ -6,8 +6,9 @@
 顏色用 Okabe-Ito 色盲友善色盤：Claude 橘、Codex 天藍、Antigravity 黃，
 不靠紅綠分辨。
 
-使用額度留在工程師標示上：標籤兩行，第一行做什麼，第二行
-「@帳號 剩餘%」（以帳號分，不以地點分；沒填帳號才退回位置代號）。
+三軸各就其位：人是 session（標籤第一行做什麼）、桌牌是 plan name
+（英文短字不遮人，同 plan 兩帳號使用者填 label=Pro1/Pro2）、
+標籤第二行是「@地點 剩餘%」（地點中文，字級夠大）。
 上方圖例只標三家名字，不塞額度。"""
 import random
 
@@ -76,6 +77,20 @@ def _desk(d, cx, base, color):
 def _empty_desk(d, cx, base, color):
     # 人不在，桌子還在：跟有人時同一張桌子，不縮短、不淡化
     _desk(d, cx, base, color)
+
+
+def _nameplate(d, cx, base, color, host):
+    """桌牌 = plan name（Pro/Plus，英文小字仍可辨識、不遮人）。"""
+    text = (host or "").strip()[:7]
+    if not text:
+        return
+    tw = d.textlength(text, font=_font(9))
+    x1 = cx + 34
+    x0 = x1 - tw - 8
+    d.rounded_rectangle([x0, base - 11, x1, base + 1], 3,
+                        fill=(30, 36, 52), outline=color, width=1)
+    d.text((x0 + 4, base - 10), text, font=_font(9),
+           fill=(220, 228, 238))
 
 
 def _seats_for(p):
@@ -149,17 +164,17 @@ def _split_label(seat):
     return task, account
 
 
-def quota_line(seat, provider):
-    """工程師標示第二行：「@帳號 剩餘%」。
-    額度以帳號對應（同帳號多個工程師就重複顯示同一份額度）；
-    沒填帳號的座位退回以 host 對應、標示位置代號；檔案掃描的
-    主工程師（沒有 host/account）用 VM 那份額度。
-    查不到額度就只標帳號，連帳號都沒有就回空字串（sub 不標）。"""
+def _match_quota(seat, provider):
+    """座位對應的額度：以 account 身分對（同帳號多個工程師重複
+    同一份），退回標籤、host；檔案掃描主工程師用 VM 那份。"""
     _, account = _split_label(seat)
     quotas = [q for q in provider.get("quotas", [])
               if q.get("pct") is not None]
     match = None
-    if account:
+    if seat.get("account_id"):
+        match = next((q for q in quotas
+                      if q.get("account_id") == seat["account_id"]), None)
+    if match is None and account:
         match = next((q for q in quotas
                       if (q.get("account") or "") == account), None)
     if match is None and seat.get("host"):
@@ -172,12 +187,43 @@ def quota_line(seat, provider):
                      quotas[0] if quotas else None)
         if match is None and provider.get("quota_pct") is not None:
             match = {"pct": provider["quota_pct"]}
-    name = account or (match or {}).get("account") \
-        or (match or {}).get("tag") or seat.get("tag") or ""
-    if match is not None:
-        return f"@{name} {match['pct']:.0f}%" if name \
-            else f"{match['pct']:.0f}%"
-    return f"@{name}" if name else ""
+    return match
+
+
+def plate_text(seat, provider):
+    """桌牌 = plan name（英文短字，小牌不遮人；中文地點放桌牌會
+    遮住人）。兩個同 plan 帳號時使用者填 label=Pro1/Pro2，
+    桌牌顯示 label；哪個帳號是 Pro1 由使用者決定。"""
+    match = _match_quota(seat, provider)
+    plan = ((match or {}).get("plan") or "").strip()
+    _, account = _split_label(seat)
+    label = ((match or {}).get("account") or account or "").strip()
+    if plan and label.lower().startswith(plan.lower()) \
+            and len(label) > len(plan):
+        return label
+    return plan.title() if plan else ""
+
+
+def quota_line(seat, provider):
+    """工程師標示第二行：「@地點 剩餘%」。地點是中文（家裡/辦公室），
+    在這行字級夠大；桌牌放英文 plan name。"""
+    match = _match_quota(seat, provider)
+    if match is None:
+        return ""
+    place = (seat.get("place") or match.get("place") or "").strip()
+    if not place:
+        # 舊 report 沒送 place 時退回 host，但長 hostname
+        # （DESKTOP-EXAMPLE）塞不進格寬，硬塞會把尾巴的
+        # 百分比截掉；太長就只顯示百分比，地點等該主機
+        # 更新並填 place 後自然出現
+        for cand in (seat.get("host"), match.get("host")):
+            cand = (cand or "").strip()
+            width = sum(2 if ord(ch) > 127 else 1 for ch in cand)
+            if cand and width <= 7:
+                place = cand
+                break
+    return f"@{place} {match['pct']:.0f}%" if place \
+        else f"{match['pct']:.0f}%"
 
 
 def _draw_centered(d, cx, y, text, fill, max_w=88):
@@ -277,6 +323,10 @@ def render_office(state, tick=0, main="claude_code",
                 label = "等你!"
             elif status == "sleeping":
                 label = "睡著了"
+        # 桌牌：plan name（英文短字不遮人；中文地點在第二行）
+        if label != "下班了":
+            _nameplate(d, cx, base, color,
+                       plate_text(s, providers.get(name, {})))
         if label:
             _draw_centered(d, cx, base + 8, label,
                            (210, 153, 34) if label == "等你!"

@@ -81,6 +81,23 @@ def test_existing_canonical_codex_hook_is_preserved_for_trust():
     assert cfg["hooks"]["PreToolUse"] == [existing]
 
 
+def test_canonical_hook_with_dead_python_is_rewritten():
+    existing = {"matcher": "", "hooks": [{
+        "type": "command",
+        "command": ('"/nonexistent/Downloads/turmo-token-screen/.venv/'
+                    'Scripts/python.exe" "/home/ada/.turmo/report.py" codex'),
+        "timeout": 5,
+    }]}
+    cfg = {"hooks": {"PreToolUse": [existing]}}
+
+    added, removed, _ = init_hooks.sync_provider_config(
+        cfg, "codex", ["PreToolUse"], HOOK, PYTHON)
+
+    assert (added, removed) == (1, 1)
+    assert cfg["hooks"]["PreToolUse"] == [
+        {"matcher": "", "hooks": [command(HOOK, "codex")]}]
+
+
 def test_antigravity_non_tool_events_are_flat_command_objects():
     wrong = {"hooks": [command(HOOK, "antigravity")]}
     old_tool = {"matcher": "", "hooks": [command(

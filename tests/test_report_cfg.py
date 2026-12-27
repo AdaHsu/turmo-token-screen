@@ -17,6 +17,68 @@ def _write_ini(tmp_path, monkeypatch, body):
         monkeypatch.setenv("USERPROFILE", str(tmp_path))
 
 
+def test_derived_account_id_from_login_identity(tmp_path, monkeypatch):
+    _write_ini(tmp_path, monkeypatch, "[claude]\naccount = 公司\n"
+               "[codex]\naccount = Plus\n[antigravity]\naccount = Pro\n")
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    (tmp_path / ".claude.json").write_text(json.dumps({"oauthAccount": {
+        "accountUuid": "acct-1", "organizationUuid": "org-team"}}),
+        encoding="utf-8")
+    (tmp_path / ".codex").mkdir()
+    (tmp_path / ".codex" / "auth.json").write_text(json.dumps(
+        {"tokens": {"account_id": "ws-123"}}), encoding="utf-8")
+    (tmp_path / ".gemini").mkdir()
+    (tmp_path / ".gemini" / "google_accounts.json").write_text(
+        json.dumps({"active": "Ada@Example.com"}), encoding="utf-8")
+
+    ids = {p: report._cfg(p)["account_id"]
+           for p in ("claude_code", "codex", "antigravity")}
+    assert all(v.startswith("auto-") and len(v) == 21 for v in ids.values())
+    assert len(set(ids.values())) == 3
+    # 同身分再算一次同值（快取）；換 org 是不同訂閱、不同 id
+    assert report.derived_account_id("claude_code") == ids["claude_code"]
+    (tmp_path / ".claude.json").write_text(json.dumps({"oauthAccount": {
+        "accountUuid": "acct-1", "organizationUuid": "org-personal"}}),
+        encoding="utf-8")
+    assert report.derived_account_id("claude_code") != ids["claude_code"]
+
+
+def test_label_and_account_auto_when_ini_blank(tmp_path, monkeypatch):
+    _write_ini(tmp_path, monkeypatch, "[claude]\nlabel =\naccount =\n"
+               "[antigravity]\nlabel =\naccount =\n")
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    (tmp_path / ".claude.json").write_text(json.dumps({"oauthAccount": {
+        "accountUuid": "acct-1", "organizationUuid": "org-1",
+        "organizationName": "Acme Team"}}), encoding="utf-8")
+    (tmp_path / ".gemini").mkdir()
+    (tmp_path / ".gemini" / "google_accounts.json").write_text(
+        json.dumps({"active": "ada@example.com"}), encoding="utf-8")
+    claude = report._cfg("claude_code")
+    assert claude["account"] == "Acme Team"
+    assert claude["account_id"].startswith("auto-")
+    assert report._cfg("antigravity")["account"] == "ada"
+
+
+def test_new_names_and_old_names_both_read(tmp_path, monkeypatch):
+    _write_ini(tmp_path, monkeypatch,
+               "[claude]\nlabel = 公司\naccount = claude-company\n"
+               "[codex]\naccount = Plus\naccount_id = my-codex\n")
+    claude = report._cfg("claude_code")
+    assert (claude["account"], claude["account_id"]) == \
+        ("公司", "claude-company")
+    codex = report._cfg("codex")
+    assert (codex["account"], codex["account_id"]) == ("Plus", "my-codex")
+
+
+def test_manual_account_id_wins_over_derived(tmp_path, monkeypatch):
+    _write_ini(tmp_path, monkeypatch,
+               "[codex]\naccount = Plus\naccount_id = my-codex\n")
+    (tmp_path / ".codex").mkdir()
+    (tmp_path / ".codex" / "auth.json").write_text(json.dumps(
+        {"tokens": {"account_id": "ws-123"}}), encoding="utf-8")
+    assert report._cfg("codex")["account_id"] == "my-codex"
+
+
 def test_account_per_provider(tmp_path, monkeypatch):
     _write_ini(tmp_path, monkeypatch,
                "[collector]\nhost = vm\naccount = 個人\n"
@@ -177,6 +239,19 @@ def test_host_defaults_to_hostname(tmp_path, monkeypatch):
     assert report._cfg("codex")["host"] == socket.gethostname()
 
 
+def test_place_is_separate_from_host_identity(tmp_path, monkeypatch):
+    import socket
+    _write_ini(tmp_path, monkeypatch, "[collector]\nplace = 家裡\n")
+    cfg = report._cfg("codex")
+    assert cfg["place"] == "家裡"
+    assert cfg["host"] == socket.gethostname()
+    # 上一版叫人把中文地點填進 host：自動轉 place，host 回 hostname
+    _write_ini(tmp_path, monkeypatch, "[collector]\nhost = 辦公室\n")
+    cfg = report._cfg("codex")
+    assert cfg["place"] == "辦公室"
+    assert cfg["host"] == socket.gethostname()
+
+
 def test_url_base_gets_hook_appended(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     (tmp_path / ".turmo-report.ini").write_text(
@@ -260,3 +335,26 @@ def test_quota_empty_reports_error(tmp_path, monkeypatch):
     monkeypatch.setattr(report, "fetch_quota", lambda provider: None)
     report.quota_main("claude_code")
     assert "quota_error" in sent and "quota" not in sent
+
+
+def test_report_section_new_name_and_old_collector_compat(tmp_path, monkeypatch):
+    _write_ini(tmp_path, monkeypatch,
+               "[report]\nplace = 家裡\nurl = http://x/hook\n")
+    cfg = report._cfg()
+    assert cfg["place"] == "家裡" and cfg["url"] == "http://x/hook"
+    # 舊 [collector] 仍可讀；兩者都有時 [report] 優先
+    _write_ini(tmp_path, monkeypatch,
+               "[collector]\nplace = 辦公室\n[report]\nplace = 家裡\n")
+    assert report._cfg()["place"] == "家裡"
+
+
+def test_antigravity_hello_reminds_manual_fill(tmp_path, monkeypatch, capsys):
+    _write_ini(tmp_path, monkeypatch, "[report]\nurl = http://x/hook\n")
+    monkeypatch.setattr(report, "_post", lambda cfg, payload: None)
+    assert report.hello_main("antigravity") == 0
+    assert "agy 不提供登入者資訊" in capsys.readouterr().out
+    _write_ini(tmp_path, monkeypatch,
+               "[report]\nplace = 家裡\n"
+               "[antigravity]\nlabel = Pro\naccount = agy-home\n")
+    assert report.hello_main("antigravity") == 0
+    assert "agy 不提供登入者資訊" not in capsys.readouterr().out
