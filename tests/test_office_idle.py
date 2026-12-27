@@ -224,3 +224,23 @@ def test_quota_line_long_hostname_omitted_pct_kept():
     seat = {"label": "改 code", "account": "Plus",
             "host": "DESKTOP-EXAMPLE", "main": True}
     assert office.quota_line(seat, provider) == "76%"
+
+
+def test_plate_and_line_survive_missing_pct():
+    # 額度百分比抓不到時，桌牌與地點不能跟著消失
+    provider = _provider([
+        {"host": "Agent", "place": "VM", "account": "Team",
+         "plan": "team", "pct": None}])
+    seat = {"label": "睡著了", "account": "Team", "host": "Agent",
+            "place": "VM", "main": True}
+    assert office.plate_text(seat, provider) == "Team"
+    assert office.quota_line(seat, provider) == "@VM --%"
+
+
+def test_plate_falls_back_to_label_without_plan():
+    # Antigravity 拿不到 plan：用手填的帳號標籤當桌牌
+    provider = _provider([
+        {"host": "Agent", "account": "Pro", "plan": None, "pct": 100}])
+    seat = {"label": "翹班中", "account": "Pro", "host": "Agent",
+            "main": True}
+    assert office.plate_text(seat, provider) == "Pro"

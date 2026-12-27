@@ -168,8 +168,9 @@ def _match_quota(seat, provider):
     """座位對應的額度：以 account 身分對（同帳號多個工程師重複
     同一份），退回標籤、host；檔案掃描主工程師用 VM 那份。"""
     _, account = _split_label(seat)
-    quotas = [q for q in provider.get("quotas", [])
-              if q.get("pct") is not None]
+    # pct 抓不到的額度列也要能對到：桌牌 plan 與地點不該跟著
+    # 百分比一起消失（睡著/翹班的人桌牌不見就是這樣來的）
+    quotas = list(provider.get("quotas", []))
     match = None
     if seat.get("account_id"):
         match = next((q for q in quotas
@@ -201,7 +202,10 @@ def plate_text(seat, provider):
     if plan and label.lower().startswith(plan.lower()) \
             and len(label) > len(plan):
         return label
-    return plan.title() if plan else ""
+    if plan:
+        return plan.title()
+    # plan 拿不到（Antigravity）就用帳號標籤當桌牌，總比空桌牌好
+    return label
 
 
 def quota_line(seat, provider):
@@ -222,8 +226,9 @@ def quota_line(seat, provider):
             if cand and width <= 7:
                 place = cand
                 break
-    return f"@{place} {match['pct']:.0f}%" if place \
-        else f"{match['pct']:.0f}%"
+    pct = match.get("pct")
+    pct_text = f"{pct:.0f}%" if pct is not None else "--%"
+    return f"@{place} {pct_text}" if place else pct_text
 
 
 def _draw_centered(d, cx, y, text, fill, max_w=88):
