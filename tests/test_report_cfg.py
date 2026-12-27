@@ -373,3 +373,16 @@ def test_claude_personal_org_label_is_plan(tmp_path, monkeypatch):
     (tmp_path / ".claude" / ".credentials.json").write_text(json.dumps(
         {"claudeAiOauth": {"subscriptionType": "pro"}}), encoding="utf-8")
     assert report._cfg("claude_code")["account"] == "Pro"
+
+
+def test_claude_team_org_label_is_plan(tmp_path, monkeypatch):
+    # Teams 版 org 名是組織名（CA3），自動標籤要用方案名 Team
+    _write_ini(tmp_path, monkeypatch, "[claude]\nlabel =\naccount =\n")
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    (tmp_path / ".claude.json").write_text(json.dumps({"oauthAccount": {
+        "accountUuid": "acct-1", "organizationUuid": "org-1",
+        "organizationName": "CA3"}}), encoding="utf-8")
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / ".credentials.json").write_text(json.dumps(
+        {"claudeAiOauth": {"subscriptionType": "team"}}), encoding="utf-8")
+    assert report._cfg("claude_code")["account"] == "Team"

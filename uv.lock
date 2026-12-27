@@ -355,7 +355,7 @@ wheels = [
 
 [[package]]
 name = "turmo-token-screen"
-version = "0.7.78"
+version = "0.7.79"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },

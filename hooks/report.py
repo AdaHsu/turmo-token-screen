@@ -72,11 +72,11 @@ def _identity_source(provider):
                 encoding="utf-8-sig")).get("oauthAccount") or {}
             account = (oauth.get("accountUuid") or "").strip()
             org = (oauth.get("organizationUuid") or "").strip()
-            label = (oauth.get("organizationName") or "").strip()
-            if "@" in label:
-                # 個人版 org 名是 "<email>'s Organization"，不是人看的
-                # 標籤；改用訂閱方案名（Pro/Max），跟 Codex 取 plan 一致
-                label = _claude_plan_label(home)
+            # 自動標籤用訂閱方案名（Pro/Team/Max），跟 Codex 取 plan
+            # 一致；org 名（CA3、"<email>'s Organization"）不是方案，
+            # 只在拿不到方案名時當備援
+            label = _claude_plan_label(home) or \
+                (oauth.get("organizationName") or "").strip()
             # 同一人 personal + Team 是兩個訂閱，org 必須進身分
             return path, f"{account}\0{org}" if account else "", label
         if provider == "codex":
