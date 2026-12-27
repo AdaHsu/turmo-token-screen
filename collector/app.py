@@ -656,7 +656,9 @@ def _seats(name, st, now=None):
                 (host[:1].upper() if host else "")
             seats.append({"label": f"{task}@{tag}" if tag else task,
                           "status": status, "host": host,
-                          "place": ss.get("place", ""),
+                          "place": ss.get("place", "") or
+                          (_local_place if host in ("", _local_host())
+                           else ""),
                           "account": acct,
                           "account_id": ss.get("account_id", ""),
                           "tag": ss.get("tag", ""),
@@ -886,9 +888,11 @@ async def hook(req: Request):
     now = time.time()
     host = (data.get("host") or "")[:16]
     place = (data.get("place") or "")[:16]
-    if place and req.client and req.client.host in ("127.0.0.1", "::1"):
-        # 本機回報的地點就是 collector 這台的地點（VM）；遠端主機的
-        # place 只進它自己的座位/額度，不冒充本機
+    if place and (host == _local_host() or (req.client
+            and req.client.host in ("127.0.0.1", "::1"))):
+        # 本機回報的地點就是 collector 這台的地點；VM 的 report.py
+        # 走 Tunnel 回報時來源 IP 不是 loopback，要靠 host 認本機。
+        # 遠端主機的 place 只進它自己的座位/額度，不冒充本機
         global _local_place
         _local_place = place
     account = (data.get("account") or "")[:16]

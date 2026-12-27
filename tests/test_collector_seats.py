@@ -367,3 +367,18 @@ def test_known_account_does_not_overwrite_named_row():
     assert quotas[0]["account"] == "Plus" and quotas[0]["pct"] == 55
     assert len(quotas) == 2 and quotas[1]["account"] == "Old"
     app._known_accounts.clear()
+
+
+def test_local_seat_inherits_local_place():
+    # session 在 ini 填 place 之前就存在：本機座位繼承 collector
+    # 學到的本機地點，不要退回 hostname（@Agent 而非 @Lab）
+    app._hook_sessions.clear()
+    app._local_place = "Lab"
+    app._hook_sessions["codex"] = {"s1": {
+        "status": "idle", "task": "閒置", "at": 1000,
+        "host": app._local_host(), "place": "", "account": "Plus",
+        "first_seen": 900}}
+    seats = app._seats("codex", {"status": "idle"}, now=1000)
+    assert seats[0]["place"] == "Lab"
+    app._hook_sessions.clear()
+    app._local_place = ""
