@@ -108,8 +108,10 @@ uv run python client\demo.py          # 生產線假資料示範，真送畫面
 
 2026-12-20 已在實機跑通：辦公室模式經 https（Tunnel + Access）在家與辦公室 PC 都能顯示，hooks 即時狀態已接上三家。跨家交付偵測已做：hook 看 Bash 指令呼叫哪家（只送對象名），顯示「交付給 X／等 X 回覆」。
 
+## 顯示電源
+
+client console 輸入 `off` 手動關閉顯示、`on` 開啟（手動關不自動亮）。全員閒置或睡著滿 `[display] auto_off_minutes`（預設 10 分鐘，0=停用）自動關閉；等你的人先等滿 10 分鐘睡著，之後再計這 10 分鐘。有人開始工作或變成等你時自動亮回來，額度與時鐘變化不喚醒。
+
 ## PlanUsage
 
 collector 收集的各帳號額度也可以成為 [PlanUsage](https://github.com/AdaHsu/PlanUsage)（ESP32 額度顯示裝置）的 provider，讓它不用在裝置上存各家憑證。詳參 PlanUsage repo。
-
-顯示電源：client console 輸入 `off` 手動關閉顯示、`on` 開啟（手動關不自動亮）。全員閒置或睡著滿 `[display] auto_off_minutes`（預設 10 分鐘，0=停用）自動關閉；等你的人先等滿 10 分鐘睡著，之後再計這 10 分鐘。有人開始工作或變成等你時自動亮回來，額度與時鐘變化不喚醒。
