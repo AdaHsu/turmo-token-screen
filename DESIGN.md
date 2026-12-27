@@ -156,6 +156,8 @@ console 輸入 `snapshot`（可加路徑）把目前這一幀存成正向 PNG，
 
 ## PlanUsage API
 
+對接對象：[PlanUsage](https://github.com/AdaHsu/PlanUsage)。
+
 PlanUsage 本質是一鍵換一個帳號顯示使用率，只有畫面上的帳號才抓資料，因此 collector API 分探索與單帳號查詢：探索只回 metadata，查詢只回被問的帳號。剩餘百分比依 5 小時／每週分窗，Antigravity 以 group 區分 model pool；不得合併成單一百分比。帳號公開 ID 由 collector 持久化 registry 產生，不由 label/host 衍生；三個軸分開：帳號（誰登入）、plan/訂閱（帳號底下哪一份額度，PlanUsage 一列是帳號＋訂閱，plan 名稱只是屬性）、主機/地點（session 在哪台，只影響座位與資料來源，不進額度身分）。report ini 的 account（舊名 account_id）是帳號＋訂閱的跨主機穩定身分鍵，留空自動衍生；label（舊名 account）是顯示標籤，留空自動取 org 名/plan/帳號名。留下來要手填的，都是該訂閱沒有機器可讀資訊的補洞。
 
 ## 顯示電源

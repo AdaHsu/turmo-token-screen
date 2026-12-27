@@ -26,9 +26,7 @@ TURMO 是 Turing Smart Screen 這一系的 3.5" USB 小螢幕（320×480 IPS，U
 ```
 收集端（agent 登入的常開機器，家裡 VM 或 Windows PC）
   collector/  FastAPI：額度（快取 5 分鐘）+ 狀態（hooks 事件優先，檔案掃描兜底）
-              GET /state、POST /hook；PlanUsage 單帳號 API：
-              GET /plan-usage/accounts（探索，只回 metadata）、
-              GET /plan-usage/accounts/{id}（只回該帳號 5h/每週剩餘%）
+              GET /state、POST /hook
         │  Cloudflare Tunnel + Access service token + relay token
 顯示端（插螢幕的 PC，家裡或辦公室）
   client/     每 5 秒抓 JSON → 畫圖 → 送畫面到 USB 螢幕
@@ -110,8 +108,8 @@ uv run python client\demo.py          # 生產線假資料示範，真送畫面
 
 2026-12-20 已在實機跑通：辦公室模式經 https（Tunnel + Access）在家與辦公室 PC 都能顯示，hooks 即時狀態已接上三家。跨家交付偵測已做：hook 看 Bash 指令呼叫哪家（只送對象名），顯示「交付給 X／等 X 回覆」。
 
-## PlanUsage collector API
+## PlanUsage
 
-PlanUsage 一鍵換一個帳號、只有畫面上的帳號才抓，所以 collector 不一次回全部帳號使用率：`GET /plan-usage/accounts` 只回帳號 metadata 供探索勾選，`GET /plan-usage/accounts/{id}` 只回該帳號。兩支都驗 `X-Relay-Token`，經 Tunnel 時路徑加 `/agents` 前綴。剩餘百分比依 5 小時／每週分窗，Antigravity 每個 model pool 再以 `group` 區分；缺窗回 `remaining_pct: null`，不合併成單一百分比。帳號 ID 與標籤等 metadata 持久化在 collector 的 `~/.turmo/planusage-accounts.json`，collector 重啟後探索清單直接還原，不必等各主機重新回報，已勾選的列不會變 404；本機沒登入又還不知道身分的 provider 不會在探索清單冒空白列。身分與標籤都自動從各家登入資料拿（ini 的 `label`/`account` 留空即可，手填只是覆蓋；舊 `account`/`account_id` 寫法仍可讀），同帳號跨主機自動收斂成一列。Claude Credits 餘額尚未收集，探索清單目前只出現 usage 列。
+collector 收集的各帳號額度也可以成為 [PlanUsage](https://github.com/AdaHsu/PlanUsage)（ESP32 額度顯示裝置）的 provider，讓它不用在裝置上存各家憑證。詳參 PlanUsage repo。
 
 顯示電源：client console 輸入 `off` 手動關閉顯示、`on` 開啟（手動關不自動亮）。全員閒置或睡著滿 `[display] auto_off_minutes`（預設 10 分鐘，0=停用）自動關閉；等你的人先等滿 10 分鐘睡著，之後再計這 10 分鐘。有人開始工作或變成等你時自動亮回來，額度與時鐘變化不喚醒。
