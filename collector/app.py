@@ -510,6 +510,45 @@ def plan_usage_account(account_id: str,
             "fetched_at": _iso_utc(time.time()), "account": account}
 
 
+def _with_known_accounts(provider, quotas):
+    """已知帳號併入 /state 的 quotas：桌牌 plan/標籤不能跟著額度
+    百分比一起消失，但也不能另開一列 pct 空的同帳號列——client
+    以 account_id/帳號對座位時會先對到空列，真的百分比反而變
+    --%（Agy @Agent 100% 就是這樣會被吃掉）。對得到既有列
+    （同 account_id、同標籤、或同主機的未命名列：同主機同家
+    只有一個登入）就只補它缺的 account/plan；對不到才補一列
+    pct 空的（額度回報逾 30 分鐘被濾掉的睡著座位靠這列）。"""
+    quotas = [dict(q) for q in quotas]
+    knowns = sorted(
+        (k for k in _known_accounts.values()
+         if k.get("provider") == provider and k.get("label")),
+        key=lambda k: k.get("at", 0), reverse=True)
+    for known in knowns:
+        match = None
+        for q in quotas:
+            if (known.get("account_id")
+                    and q.get("account_id") == known["account_id"]) \
+                    or q.get("account") == known["label"] \
+                    or (not q.get("account") and known.get("host")
+                        and q.get("host") == known["host"]):
+                match = q
+                break
+        if match is not None:
+            if not match.get("account"):
+                match["account"] = known["label"]
+            if not match.get("plan") and known.get("plan"):
+                match["plan"] = known["plan"]
+            if not match.get("account_id") and known.get("account_id"):
+                match["account_id"] = known["account_id"]
+            continue
+        quotas.append({"host": known.get("host", ""),
+                       "account": known["label"],
+                       "account_id": known.get("account_id", ""),
+                       "plan": known.get("plan"), "pct": None,
+                       "error": "尚未收到額度資料"})
+    return quotas
+
+
 @app.get("/state")
 @app.get("/agents")
 @app.get("/agents/state")
@@ -569,21 +608,7 @@ def state(x_relay_token: str | None = Header(default=None)):
         for q in _quotas.get(p["name"], {}).values():
             if time.time() - q["at"] < 1800:  # 30 分鐘沒回報視為過期
                 quotas.append(q)
-        # 已知帳號補列（pct 空）：額度回報逾 30 分鐘被濾掉後，
-        # 睡著/翹班座位的桌牌 plan 與地點不能跟著消失
-        seen_ids = {q.get("account_id") for q in quotas if q.get("account_id")}
-        seen_labels = {q.get("account") for q in quotas if q.get("account")}
-        for known in list(_known_accounts.values()):
-            if known.get("provider") != p["name"] or not known.get("label"):
-                continue
-            if known.get("account_id") in seen_ids \
-                    or known["label"] in seen_labels:
-                continue
-            quotas.append({"host": known.get("host", ""),
-                           "account": known["label"],
-                           "account_id": known.get("account_id", ""),
-                           "plan": known.get("plan"), "pct": None,
-                           "error": "尚未收到額度資料"})
+        quotas = _with_known_accounts(p["name"], quotas)
         providers.append({"name": p["name"], "seats": seats,
                           "quotas": quotas,
                           "status": st.get("status", "idle"),

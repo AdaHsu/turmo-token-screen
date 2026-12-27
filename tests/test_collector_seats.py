@@ -309,3 +309,61 @@ def test_state_fetched_at_is_response_time_not_quota_cache(monkeypatch):
     out = app.state(x_relay_token=app.RELAY_TOKEN or None)
     assert out["quota_fetched_at"] == old
     assert out["fetched_at"] != old
+
+
+def test_known_account_merges_into_unnamed_local_row_keeping_pct():
+    # Agy 本機列沒標籤但有百分比、已知帳號 @Pro 同 account_id：
+    # 標籤補進本機列，不另開 pct 空列（不然 client 對到空列，
+    # @Agent 100% 會變 --%、桌牌也還是空的）
+    app._known_accounts.clear()
+    app._known_accounts["antigravity:id:auto-1"] = {
+        "provider": "antigravity", "host": "VM", "label": "Pro",
+        "account_id": "auto-1", "plan": None, "at": 100}
+    quotas = app._with_known_accounts("antigravity", [
+        {"host": "Agent", "account": "", "account_id": "auto-1",
+         "plan": None, "pct": 100, "local": True}])
+    assert len(quotas) == 1
+    assert quotas[0]["account"] == "Pro" and quotas[0]["pct"] == 100
+    app._known_accounts.clear()
+
+
+def test_known_account_same_host_unnamed_row_gets_label():
+    app._known_accounts.clear()
+    app._known_accounts["antigravity:Pro"] = {
+        "provider": "antigravity", "host": "Agent", "label": "Pro",
+        "account_id": "", "plan": None, "at": 100}
+    quotas = app._with_known_accounts("antigravity", [
+        {"host": "Agent", "account": "", "account_id": "auto-9",
+         "plan": None, "pct": 100, "local": True}])
+    assert len(quotas) == 1 and quotas[0]["account"] == "Pro"
+    assert quotas[0]["pct"] == 100
+    app._known_accounts.clear()
+
+
+def test_known_account_unmatched_appends_pct_none_row():
+    # 額度逾 30 分鐘被濾掉的遠端帳號：補 pct 空列給睡著座位對桌牌
+    app._known_accounts.clear()
+    app._known_accounts["claude_code:id:auto-2"] = {
+        "provider": "claude_code", "host": "office", "label": "adahsu0",
+        "account_id": "auto-2", "plan": "pro", "at": 100}
+    quotas = app._with_known_accounts("claude_code", [
+        {"host": "Agent", "account": "vm-label", "account_id": "auto-3",
+         "plan": "pro", "pct": 80, "local": True}])
+    assert len(quotas) == 2
+    assert quotas[1]["account"] == "adahsu0" and quotas[1]["pct"] is None
+    assert quotas[1]["plan"] == "pro"
+    app._known_accounts.clear()
+
+
+def test_known_account_does_not_overwrite_named_row():
+    # 同主機但既有列已命名別的帳號：不覆寫，另列已知帳號
+    app._known_accounts.clear()
+    app._known_accounts["codex:Old"] = {
+        "provider": "codex", "host": "home", "label": "Old",
+        "account_id": "", "plan": "plus", "at": 100}
+    quotas = app._with_known_accounts("codex", [
+        {"host": "home", "account": "Plus", "account_id": "auto-4",
+         "plan": "plus", "pct": 55}])
+    assert quotas[0]["account"] == "Plus" and quotas[0]["pct"] == 55
+    assert len(quotas) == 2 and quotas[1]["account"] == "Old"
+    app._known_accounts.clear()
