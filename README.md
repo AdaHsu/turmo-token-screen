@@ -37,45 +37,38 @@ TURMO 是 Turing Smart Screen 這一系的 3.5" USB 小螢幕（320×480 IPS，U
 
 ## 快速開始
 
-套件一律用 [uv](https://docs.astral.sh/uv/) 管理。
-
-兩件事分開，各有 Linux／Windows 版本：
+套件一律用 [uv](https://docs.astral.sh/uv/) 管理。四支工具各做一件事，Linux／Windows 都有：
 
 | | Linux | Windows | 做什麼 |
 |---|---|---|---|
-| init | `bash init.sh` | `init.cmd` | hooks 回報初始化：註冊三家 hooks、複製 report.py 到 `~/.turmo/`、`.turmo-report.ini` 不存在時從範本建立。重複跑安全，report.py 更新也重跑它；會清掉舊版指向專案資料夾 `hooks/report.py` 的重覆 turmo 註冊，每個事件只留一支 `~/.turmo/report.py`，其他人的 hook 不動。最後會打招呼回報三家帳號並印出送達與否，送不到就檢查 ini 的 url/token |
-| update | `bash update.sh` | `update.cmd` | collector 更新：解壓新包覆蓋後同步套件並重啟 collector（Windows 是同步後自己重開 `server.cmd`） |
-| doctor | `bash doctor.sh` | `doctor.cmd` | 連線診斷（不改設定）：一步步檢查 ini 解析、TCP 連通（refused／timeout／DNS 分開講）、`GET /state`（401 token、403 Access、404 路徑）、三家 Hello 送達、PlanUsage 探索清單＋抽查第一個帳號的單帳號查詢（`doctor.cmd antigravity` 改抽查該家每個帳號，claude/codex 同理）（5h／weekly 分窗、stale 標示）、hooks 註冊數與 `~/.turmo/report.py` 複本版本；token 只顯示有沒有填 |
-| migrate | `bash migrate.sh` | `migrate.cmd` | 設定檔遷移：用目前範本（含最新說明）重新生成 `~/.turmo-report.ini`，舊值搬過去（`[collector]` 改名 `[report]`、中文地點 host 搬到 place、範本沒有的舊項目保留在尾端），舊檔更名 `.bak-時間` 保存；`--check` 只預覽 |
+| init | `bash init.sh` | `init.cmd` | 註冊三家 hooks 回報、複製 report.py 到 `~/.turmo/`、建立 `.turmo-report.ini`（不存在時）。重複跑安全，更新 report.py 也重跑它 |
+| update | `bash update.sh` | `update.cmd` | 更新 collector：同步套件並重啟 |
+| doctor | `bash doctor.sh` | `doctor.cmd` | 連線診斷，不改設定：ini、TCP、HTTP、三家 Hello、hooks 是否真的跑得起來 |
+| migrate | `bash migrate.sh` | `migrate.cmd` | 設定檔遷移到新範本，舊值搬過去、舊檔更名保存；`--check` 只預覽 |
 
-收集端（VM，Linux）第一次：
+收集端（agent 登入的常開機器，VM 或 Windows PC）第一次：
 
 ```bash
 uv sync
-uv run python vm_check.py          # 驗證三家登入與狀態偵測形狀（輸出已脫敏）
-bash collector/install-systemd.sh  # collector 裝成 systemd 服務
-bash init.sh                       # 這台的 agent 也要被收集：裝 hooks 回報
+bash collector/install-systemd.sh  # collector 裝成 systemd 服務（Windows 用 server.cmd）
+bash init.sh                       # 這台的 agent 也要被收集
 ```
-
-之後填 `~/.turmo-report.ini` 三家 section 的 `account`（`host` 不用設，程式取主機名稱；VM 本機 url/token 留空）。collector 也可以跑在 Windows 上（`server.cmd`），前提是三家 agent 登入在那台，更新跑 `update.cmd`。
 
 顯示端（插螢幕的 PC）：
 
 ```powershell
-Copy-Item client\config.example.ini config.ini   # 填 url 與三個 token
+Copy-Item client\config.example.ini config.ini   # 填 url 與 token
 uv run python client\client.py
 ```
 
-或跑 `package.cmd` 用 uvx + PyInstaller 打成單檔 `dist\turmo-client.exe`（免裝 Python，exe 圖標用 `client\turmo-client.ico`），設定檔放 exe 旁邊（`turmo-client.ini` 或 `config.ini`）。
+或跑 `package.cmd` 打成單檔 `dist\turmo-client.exe`，設定檔放 exe 旁邊。client 執行中輸入 `snapshot` + Enter 可把目前畫面存成正向 PNG。
 
-client 執行中，在它的 console 輸入 `snapshot` + Enter，就把目前這一幀存成正向 PNG（不用拍照，也不會拍歪）：預設存到啟動時的工作目錄，檔名 `turmo-snapshot-YYYYMMDD-HHMMSS.png`，console 會印出完整路徑；`snapshot <路徑>` 可指定檔案或目錄。存的是 client 剛畫好的正向圖（辦公室 480×320、生產線 320×480），不是旋轉後送 USB 螢幕的那版；連不上 collector 的錯誤畫面也能截。
-
-跨主機回報（其他主機也有 agent 在跑）：中央 collector 不變，每台主機只裝 hooks 回報狀態，座位標籤帶 `@帳號 剩餘%`，同一家跨主機 session 坐同一排。跑 `init.cmd`（Windows）或 `bash init.sh`（Linux），它會建立 `~/.turmo-report.ini`（不存在時從範本 `hooks/.turmo-report.example.ini` 複製），再填 url/token/三家帳號（區網直連 VM 填內網 url + relay token，辦公室走 Tunnel 填 `/agents/hook` + Access service token）。額度由各主機 report.py 順便收集（被 hook 叫到且距上次逾 5 分鐘時，背景讀本機憑證打 usage 端點、只送分窗百分比與重置時間，token 不離開本機；憑證過期不自己刷新，等 agent 自己刷新；抓不到額度會把原因回報給 collector，帶在 `/state` 的 `quotas[].error`，不靜默變空）；其他主機沒有檔案掃描兜底，Codex hooks 要在該主機 `/hooks` 信任每一支 turmo hook（command 改過要重新信任；沒信任會靜默不跑，也不會留 hook log）。Codex 會註冊完整 12 個 lifecycle 事件（含 `SessionEnd`、`PermissionRequest`、`PreCompact`／`PostCompact`、`SubagentStart`／`SubagentStop`（`SubagentEnd` 視為同一結束事件）、`Interrupt`），Claude Code 也補上 `SessionEnd`、`PermissionRequest`、`PostToolUseFailure`、`PostCompact`；`SessionEnd` 會把該 session 從座位移除，`PermissionRequest`／`Interrupt` 顯示等你確認。Antigravity 只有 `PreToolUse`／`PostToolUse` 用 matcher 包 hooks，其他事件直接放 command 物件，init 會把舊版包錯的非工具事件遷移成正確格式；畫面狀態只看 `SessionStart`／`Stop` 與 `PreInvocation`／`PreToolUse`（分別顯示準備中／等你確認／工作中／工具標籤），`PostInvocation`／`PostToolUse` 不改狀態、只供 hook log 除錯，認不得的 Antigravity 工具顯示「使用工具中」；若 Antigravity 的 turmo hook 被設為 `enabled=false`，init 會印出提醒、不擅自改回啟用。想除錯某家 hook 到底收到什麼，可在 `.turmo-report.ini` 該家 section 加 `keep_hook_content = yes` 並用同 section 的 `hook_content_path` 指定存檔路徑（預設 `no`，舊 ini 沒寫也是關；路徑留空用 `~/.turmo/hook-logs/<claude_code|codex|antigravity>.jsonl`，相對路徑以家目錄為基準，可用 `~`／環境變數，填目錄會自動在裡面用 `<provider>.jsonl`）：原始內容只留在該主機指定檔案，不送 collector；每家滿 10 MiB 輪替保留一份舊檔，改回 `no` 只停止新增、不刪舊 log。重跑 init 時每家也會印出「hook 內容保留：開（路徑）/關」，開啟時還會當場檢查存檔路徑寫不寫得進去，寫不進去直接印原因。ini 格式寫錯（少 `=`、section 重複等）時 hook 只放行、不回報、不擋 agent（Antigravity fail-closed 也照樣放行），解析失敗原因在 init hello 印出，先修 ini 再重跑 init。
+其他主機也有 agent 在跑時，每台跑一次 init 就好：它只裝 hooks 回報狀態與額度到中央 collector，同一家跨主機 session 坐同一排。Codex 的 hooks 要在該主機 `/hooks` 裡信任才會跑。細節見 [DESIGN.md](DESIGN.md)。
 
 只想先看螢幕會不會亮（免收集端）：
 
 ```powershell
-uv run python client\test_screen.py   # 自動找 1a86:5722 送一張測試版面
+uv run python client\test_screen.py   # 自動找螢幕送一張測試版面
 uv run python client\demo.py          # 生產線假資料示範，真送畫面
 ```
 
