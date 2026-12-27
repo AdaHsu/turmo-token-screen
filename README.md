@@ -50,9 +50,16 @@ TURMO 是 Turing Smart Screen 這一系的 3.5" USB 小螢幕（320×480 IPS，U
 
 ```bash
 uv sync
-bash collector/install-systemd.sh  # collector 裝成 systemd 服務（Windows 用 server.cmd）
-bash init.sh                       # 這台的 agent 也要被收集
+# 1) 產生 relay token（client 與其他主機連 collector 時驗證用），只存檔案、不印出來
+uv run python collector/gen_token.py > ~/.turmo-token
+chmod 600 ~/.turmo-token
+# 2) collector 裝成 systemd 服務（開機自啟；token 自動寫進 ~/.turmo-collector.env）
+bash collector/install-systemd.sh
+# 3) 這台的 agent 也要被收集：裝 hooks 回報
+bash init.sh
 ```
+
+init 後把 `~/.turmo-report.ini` 的 `[report] place` 填這台的地點（例如 `VM`），畫面第二行才會顯示 `@VM 82%`；帳號與 plan 自動從登入資料拿，不用填。Windows 當收集端則把 token 存成 `%USERPROFILE%\.turmo-token`，跑 `server.cmd`（前台執行）與 `init.cmd`。
 
 顯示端（插螢幕的 PC）：
 
