@@ -358,3 +358,18 @@ def test_antigravity_hello_reminds_manual_fill(tmp_path, monkeypatch, capsys):
                "[antigravity]\nlabel = Pro\naccount = agy-home\n")
     assert report.hello_main("antigravity") == 0
     assert "agy 不提供登入者資訊" not in capsys.readouterr().out
+
+
+def test_claude_personal_org_label_is_plan(tmp_path, monkeypatch):
+    # 個人版 organizationName 是 "<email>'s Organization"，
+    # 自動標籤要用方案名 Pro，不是 email
+    _write_ini(tmp_path, monkeypatch, "[claude]\nlabel =\naccount =\n")
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    (tmp_path / ".claude.json").write_text(json.dumps({"oauthAccount": {
+        "accountUuid": "acct-1", "organizationUuid": "org-1",
+        "organizationName": "ada@example.com's Organization"}}),
+        encoding="utf-8")
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / ".credentials.json").write_text(json.dumps(
+        {"claudeAiOauth": {"subscriptionType": "pro"}}), encoding="utf-8")
+    assert report._cfg("claude_code")["account"] == "Pro"

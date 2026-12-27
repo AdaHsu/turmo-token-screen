@@ -46,6 +46,17 @@ def _hook_content_path(provider, raw_path=""):
     return path
 
 
+def _claude_plan_label(home):
+    """Claude 訂閱方案名（Pro/Max/Team…）：credentials 的
+    subscriptionType，只讀這個欄位、不碰 token。"""
+    try:
+        oauth = json.loads((home / ".claude" / ".credentials.json")
+                           .read_text(encoding="utf-8-sig"))["claudeAiOauth"]
+        return (oauth.get("subscriptionType") or "").strip().title()
+    except Exception:
+        return ""
+
+
 def _identity_source(provider):
     """這家登入身分的本機來源檔與原始識別字串，找不到回 (None, "")。
 
@@ -62,6 +73,10 @@ def _identity_source(provider):
             account = (oauth.get("accountUuid") or "").strip()
             org = (oauth.get("organizationUuid") or "").strip()
             label = (oauth.get("organizationName") or "").strip()
+            if "@" in label:
+                # 個人版 org 名是 "<email>'s Organization"，不是人看的
+                # 標籤；改用訂閱方案名（Pro/Max），跟 Codex 取 plan 一致
+                label = _claude_plan_label(home)
             # 同一人 personal + Team 是兩個訂閱，org 必須進身分
             return path, f"{account}\0{org}" if account else "", label
         if provider == "codex":
@@ -124,7 +139,8 @@ def derived_account_id(provider):
     try:
         mtime = str(path.stat().st_mtime_ns)
         cached = cache.read_text(encoding="utf-8").split("\n")
-        if len(cached) >= 3 and cached[0] == mtime and cached[1]:
+        if len(cached) >= 3 and cached[0] == mtime and cached[1] \
+                and cached[2].strip() == label:
             return cached[1].strip()
     except Exception:
         mtime = ""
