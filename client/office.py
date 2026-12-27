@@ -204,8 +204,11 @@ def plate_text(seat, provider):
         return label
     if plan:
         return plan.title()
-    # plan 拿不到（Antigravity）就用帳號標籤當桌牌，總比空桌牌好
-    return label
+    # plan 拿不到（Antigravity）就用帳號標籤當桌牌；email 形狀的
+    # 自動標籤不算（截斷成 adahsu0 只會更怪），等 collector 補 plan
+    if label and "@" not in label and len(label) <= 7:
+        return label
+    return ""
 
 
 def quota_line(seat, provider):
@@ -213,7 +216,13 @@ def quota_line(seat, provider):
     在這行字級夠大；桌牌放英文 plan name。"""
     match = _match_quota(seat, provider)
     if match is None:
-        return ""
+        # sub 座位沒有帳號/地點，不標額度；真 session 對不到額度
+        # 也要留地點與 --%，不要整行消失
+        _, account = _split_label(seat)
+        place = (seat.get("place") or "").strip()
+        if not account and not place:
+            return ""
+        return f"@{place} --%" if place else "--%"
     place = (seat.get("place") or match.get("place") or "").strip()
     if not place:
         # 舊 report 沒送 place 時退回 host，但長 hostname

@@ -569,6 +569,21 @@ def state(x_relay_token: str | None = Header(default=None)):
         for q in _quotas.get(p["name"], {}).values():
             if time.time() - q["at"] < 1800:  # 30 分鐘沒回報視為過期
                 quotas.append(q)
+        # 已知帳號補列（pct 空）：額度回報逾 30 分鐘被濾掉後，
+        # 睡著/翹班座位的桌牌 plan 與地點不能跟著消失
+        seen_ids = {q.get("account_id") for q in quotas if q.get("account_id")}
+        seen_labels = {q.get("account") for q in quotas if q.get("account")}
+        for known in list(_known_accounts.values()):
+            if known.get("provider") != p["name"] or not known.get("label"):
+                continue
+            if known.get("account_id") in seen_ids \
+                    or known["label"] in seen_labels:
+                continue
+            quotas.append({"host": known.get("host", ""),
+                           "account": known["label"],
+                           "account_id": known.get("account_id", ""),
+                           "plan": known.get("plan"), "pct": None,
+                           "error": "尚未收到額度資料"})
         providers.append({"name": p["name"], "seats": seats,
                           "quotas": quotas,
                           "status": st.get("status", "idle"),

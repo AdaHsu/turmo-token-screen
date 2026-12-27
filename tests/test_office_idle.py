@@ -244,3 +244,11 @@ def test_plate_falls_back_to_label_without_plan():
     seat = {"label": "翹班中", "account": "Pro", "host": "Agent",
             "main": True}
     assert office.plate_text(seat, provider) == "Pro"
+
+
+def test_quota_line_no_match_still_shows_place():
+    provider = _provider([])
+    seat = {"label": "睡著了", "account": "x@gmail", "place": "VM",
+            "main": True}
+    assert office.quota_line(seat, provider) == "@VM --%"
+    assert office.plate_text(seat, provider) == ""
