@@ -32,12 +32,39 @@ def test_auto_off_after_sleeping_quiet_10_minutes_and_wakes_on_work():
     assert not power.update(state("idle", "waiting", "idle"), 2001)
 
 
-def test_manual_off_stays_off_until_on_and_on_resets_quiet_timer():
+def test_manual_off_old_work_no_wake_new_work_wakes():
     power = client.DisplayPower(10)
     commands = queue.Queue()
+    assert not power.update(state("working", "idle"), 50)
     commands.put("off")
     client.handle_commands(commands, None, power, now=100)
-    assert power.update(state("working"), 200)  # 手動關不自動亮
+    # off 當下就在做的舊工作繼續做，不喚醒
+    assert power.update(state("working", "idle"), 200)
+    assert power.update(state("working", "idle"), 300)
+    # 新工作進來（另一家開始工作）→ 自動亮
+    assert not power.update(state("working", "working"), 400)
+    # 亮了之後回到一般規則：安靜滿 10 分鐘自動關
+    assert not power.update(state("sleeping", "sleeping"), 500)
+    assert power.update(state("sleeping", "sleeping"), 1100)
+
+
+def test_manual_off_waiting_turns_working_is_new_work():
+    power = client.DisplayPower(10)
+    commands = queue.Queue()
+    assert not power.update(state("waiting"), 50)
+    commands.put("off")
+    client.handle_commands(commands, None, power, now=100)
+    assert power.update(state("waiting"), 200)       # 還在等你，舊的
+    assert not power.update(state("working"), 300)   # 開始做事，新工作
+
+
+def test_manual_on_resets_quiet_timer():
+    power = client.DisplayPower(10)
+    commands = queue.Queue()
+    assert not power.update(state("working"), 50)
+    commands.put("off")
+    client.handle_commands(commands, None, power, now=100)
+    assert power.update(state("working"), 200)
     commands.put("on")
     client.handle_commands(commands, None, power, now=300)
     assert not power.update(state("sleeping"), 300)

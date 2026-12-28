@@ -6,7 +6,8 @@
 （正向圖，不用拍照）；snapshot <路徑> 可指定存檔路徑。
 輸入 off / on 可手動關閉／開啟顯示；全員閒置或睡著滿
 [display] auto_off_minutes（預設 10，0=停用）也會自動關閉，
-有人開始工作或變成等你時自動亮回來。手動 off 不自動亮。
+有人開始工作或變成等你時自動亮回來。手動 off 後舊工作
+不喚醒，但有新工作進來會自動亮。
 
 設定讀同目錄 config.ini：
   [vm]
@@ -189,26 +190,64 @@ def office_is_quiet(state):
     return True
 
 
+def active_work(state):
+    """目前正在工作/等你的座位集合，(provider, 座位序, 狀態)。
+
+    手動 off 時記下這份名單當基準：名單裡的舊工作繼續做不喚醒，
+    之後新出現的（新座位、閒置轉工作、等你轉工作）算新工作，要亮。"""
+    keys = set()
+    if not state or not state.get("providers"):
+        return keys
+    for provider in state["providers"]:
+        name = provider.get("name", "")
+        seats = provider.get("seats") or []
+        if not seats and provider.get("status") in ("working", "waiting"):
+            keys.add((name, -1, provider["status"]))
+        for i, seat in enumerate(seats):
+            if seat.get("status") in ("working", "waiting"):
+                keys.add((name, i, seat["status"]))
+        for j, sub in enumerate(provider.get("subs") or []):
+            if sub.get("active"):
+                keys.add((name, f"sub{j}", "working"))
+    return keys
+
+
 class DisplayPower:
-    """顯示電源狀態：手動 off 優先；自動關只看辦公室安靜多久。"""
+    """顯示電源狀態：手動 off 後舊工作不喚醒、新工作喚醒；
+    自動關只看辦公室安靜多久。"""
 
     def __init__(self, auto_off_minutes=10):
         self.auto_off_sec = max(0, auto_off_minutes) * 60
         self.manual_off = False
         self.is_off = False
         self.quiet_since = None
+        self._active = set()       # 最近一次看到的工作名單
+        self._off_baseline = None  # 手動 off 當下的工作名單
 
     def command(self, name, now):
         if name == "off":
             self.manual_off = True
+            self._off_baseline = set(self._active)
         elif name == "on":
             self.manual_off = False
+            self._off_baseline = None
             self.quiet_since = now  # 手動開燈後重新計安靜時間，不立刻又關
         return self.manual_off
 
     def update(self, state, now):
         """回傳目前應否關閉顯示。"""
+        if state:
+            self._active = active_work(state)
         if self.manual_off:
+            if self._off_baseline is None:
+                self._off_baseline = set(self._active)
+            if self._active - self._off_baseline:
+                # 有新工作進來：手動關也亮（舊的不管了）
+                self.manual_off = False
+                self._off_baseline = None
+                self.quiet_since = None
+                self.is_off = False
+                return False
             self.is_off = True
             return True
         if not office_is_quiet(state):
@@ -244,8 +283,8 @@ def handle_commands(commands, frame, power, now=None, screen_off=None):
             changed = True
             if screen_off is not None and screen_off == (cmd == "off"):
                 if cmd == "off" and not was_manual:
-                    # 本來是自動關，現在變手動關：之後不會自動亮，要講清楚
-                    print("顯示已改為手動關閉（不會自動亮，輸入 on 開啟）",
+                    # 本來是自動關，現在變手動關：舊工作不喚醒，要講清楚
+                    print("顯示已改為手動關閉（舊工作不喚醒，有新工作會自動亮）",
                           flush=True)
                 else:
                     print("顯示已經關閉（輸入 on 開啟）" if cmd == "off"
@@ -341,7 +380,7 @@ def main():
             if should_off and not screen_off:
                 scr.turn_off()
                 screen_off = True
-                print("顯示已手動關閉（輸入 on 開啟，不會自動亮）"
+                print("顯示已手動關閉（舊工作不喚醒，有新工作會自動亮）"
                       if power.manual_off else
                       "辦公室安靜太久，顯示自動關閉"
                       "（有人工作/等你時自動開啟）", flush=True)
